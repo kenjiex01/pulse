@@ -255,7 +255,7 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('module:payroll.calendar.index')->group(function () {
-        $payTypes = 'daily|weekly|semi-monthly|monthly';
+        $payTypes = 'daily|weekly|semi-monthly|monthly|13th-month';
 
         Route::get('payroll/calendar', function () {
             return redirect()->route('payroll.calendar.pay-type', [
