@@ -7097,7 +7097,7 @@ tr { page-break-inside: avoid; }
             setSuccess('');
             setError('');
 
-            const chunkSize = 200;
+            const chunkSize = 25;
             let created = 0;
             let updated = 0;
             const failed = [];
@@ -7121,7 +7121,10 @@ tr { page-break-inside: avoid; }
                     const payload = await response.json().catch(() => ({}));
 
                     if (!response.ok) {
-                        throw new Error(payload.message || 'Approve failed.');
+                        const fallback = response.status === 500
+                            ? 'Server error while approving profiles. Try Approve selected in smaller batches.'
+                            : `Approve failed (HTTP ${response.status}).`;
+                        throw new Error(payload.message || fallback);
                     }
 
                     created += Number(payload.created || 0);

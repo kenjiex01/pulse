@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Employee;
+use App\Models\EmployeeRequest;
 use App\Support\EmployeeNumberMatch;
 use App\Support\EncryptedEnv;
 use App\Support\PhpExecutionTime;
@@ -1327,9 +1328,14 @@ class SkolarisApiService
      * @param  array<string, mixed>  $params
      * @return array{data: list<array<string, mixed>>, synced_at: string|null, pagination: array<string, mixed>|null}
      */
-    public function pullEmployeeRequestsSync(array $params = []): array
+    public function pullEmployeeRequestsSync(array $params = [], ?int $timeoutSeconds = null): array
     {
-        $response = $this->pulseApiRequest('get', '/employee-requests/sync', $params);
+        $response = $this->pulseApiRequest(
+            'get',
+            '/employee-requests/sync',
+            $params,
+            $timeoutSeconds ?? $this->employeeRequestsPullTimeout(),
+        );
         $payload = $response->json();
 
         return [
@@ -1360,37 +1366,164 @@ class SkolarisApiService
     /**
      * Approved employee requests only. For Approval, draft, rejected, and cancelled are left in Skolaris.
      *
+     * Prefers the Pulse API sync feed when an API key is configured. Responses are paginated with a
+     * smaller page size and longer HTTP timeout because list rows may embed signature images.
+     *
      * @return list<array<string, mixed>>
      */
     public function approvedEmployeeRequests(): array
     {
+        if ($this->usesPulseApiKey()) {
+            try {
+                return $this->approvedEmployeeRequestsViaPulseApi();
+            } catch (Throwable $exception) {
+                Log::warning('Employee request pull via Pulse API failed; trying JWT list API', [
+                    'error' => $exception->getMessage(),
+                ]);
+
+                if (! SkolarisJwtCredentials::isConfigured()) {
+                    throw $exception;
+                }
+            }
+        }
+
+        return $this->approvedEmployeeRequestsViaJwt();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function approvedEmployeeRequestsViaPulseApi(): array
+    {
         $page = 1;
         $rows = [];
+        $perPage = $this->employeeRequestsPullPerPage();
+        $timeout = $this->employeeRequestsPullTimeout();
+        $updatedSince = $this->employeeRequestsUpdatedSinceFilter();
+
+        do {
+            $params = [
+                'status' => 'approved',
+                'per_page' => $perPage,
+                'page' => $page,
+            ];
+
+            if ($updatedSince !== null) {
+                $params['updated_since'] = $updatedSince;
+            }
+
+            $result = $this->pullEmployeeRequestsSync($params, $timeout);
+            foreach ($result['data'] as $row) {
+                if (is_array($row)) {
+                    $rows[] = $this->sanitizeEmployeeRequestPullRow($row);
+                }
+            }
+
+            $lastPage = max(1, (int) ($result['pagination']['last_page'] ?? 1));
+            $page++;
+        } while ($page <= $lastPage && $page <= 500);
+
+        return $rows;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function approvedEmployeeRequestsViaJwt(): array
+    {
+        $page = 1;
+        $rows = [];
+        $perPage = $this->employeeRequestsPullPerPage();
+        $timeout = $this->employeeRequestsPullTimeout();
 
         do {
             $response = $this->request('get', '/pulse-employee-requests', [
                 'status' => 'approved',
                 'all' => 1,
                 'scope' => 'all',
-                'per_page' => 100,
+                'per_page' => $perPage,
                 'page' => $page,
-            ]);
+            ], $timeout);
             $payload = $response->json();
             $batch = $payload['data'] ?? [];
 
             if (is_array($batch)) {
                 foreach ($batch as $row) {
                     if (is_array($row)) {
-                        $rows[] = $row;
+                        $rows[] = $this->sanitizeEmployeeRequestPullRow($row);
                     }
                 }
             }
 
             $lastPage = max(1, (int) ($payload['meta']['last_page'] ?? 1));
             $page++;
-        } while ($page <= $lastPage && $page <= 50);
+        } while ($page <= $lastPage && $page <= 500);
 
         return $rows;
+    }
+
+    /**
+     * Drop signature blobs from list payloads before persistence (People360 does not need them for payroll).
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    public function sanitizeEmployeeRequestPullRow(array $row): array
+    {
+        if (isset($row['approvers']) && is_array($row['approvers'])) {
+            $row['approvers'] = array_map(function (mixed $approver): mixed {
+                if (! is_array($approver)) {
+                    return $approver;
+                }
+
+                unset($approver['signature_data_uri'], $approver['signature_path']);
+
+                return $approver;
+            }, $row['approvers']);
+        }
+
+        if (isset($row['manual_signatory_attachments']) && is_array($row['manual_signatory_attachments'])) {
+            $row['manual_signatory_attachments'] = array_map(function (mixed $slot): mixed {
+                if (! is_array($slot)) {
+                    return $slot;
+                }
+
+                if (isset($slot['attachment']) && is_array($slot['attachment'])) {
+                    unset($slot['attachment']['data_uri'], $slot['attachment']['contents']);
+                }
+
+                return $slot;
+            }, $row['manual_signatory_attachments']);
+        }
+
+        unset($row['prepared_by_signature_data_uri'], $row['department_head_signature_data_uri']);
+
+        return $row;
+    }
+
+    private function employeeRequestsPullTimeout(): int
+    {
+        return max(60, (int) config('skolaris.employee_requests_pull_timeout', 300));
+    }
+
+    private function employeeRequestsPullPerPage(): int
+    {
+        return min(50, max(5, (int) config('skolaris.employee_requests_pull_per_page', 15)));
+    }
+
+    private function employeeRequestsUpdatedSinceFilter(): ?string
+    {
+        $latest = EmployeeRequest::query()->max('source_updated_at');
+
+        if (! is_string($latest) || trim($latest) === '') {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::parse($latest)->subMinute()->toIso8601String();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private function usesPulseApiKey(): bool
@@ -1424,7 +1557,7 @@ class SkolarisApiService
             : $client->post($uri, $params);
 
         if ($response->failed()) {
-            $this->throwForResponse($uri, $response, 'Skolaris Pulse API request failed.');
+            $this->throwForResponse($uri, $response);
         }
 
         return $response;

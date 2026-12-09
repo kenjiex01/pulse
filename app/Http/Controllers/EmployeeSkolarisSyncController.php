@@ -41,6 +41,8 @@ class EmployeeSkolarisSyncController extends Controller
     {
         $this->authorize('syncFromSkolaris', Employee::class);
 
+        @set_time_limit(max(300, count((array) $request->input('employee_numbers', [])) * 2));
+
         $validated = $request->validate([
             'employee_numbers' => ['required', 'array', 'min:1', 'max:200'],
             'employee_numbers.*' => ['required', 'string', 'max:50'],
@@ -51,7 +53,6 @@ class EmployeeSkolarisSyncController extends Controller
         return response()->json([
             'ok' => $result['failed'] === [],
             ...$result,
-            'count' => $this->syncService->pendingSummaries()['count'] ?? 0,
             'message' => $this->resultMessage($result),
         ]);
     }

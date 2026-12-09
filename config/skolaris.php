@@ -27,6 +27,10 @@ return [
     // HTTP request timeout in seconds.
     'timeout' => (int) env('SKOLARIS_API_TIMEOUT', 30),
 
+    // Employee Request pull (large JSON with signatures) — per-page timeout and page size.
+    'employee_requests_pull_timeout' => (int) env('SKOLARIS_EMPLOYEE_REQUESTS_PULL_TIMEOUT', 300),
+    'employee_requests_pull_per_page' => (int) env('SKOLARIS_EMPLOYEE_REQUESTS_PULL_PER_PAGE', 15),
+
     // Cache TTL (minutes) for the access token. Skolaris access tokens live
     // for 1 hour; keep a small safety margin.
     'token_ttl_minutes' => (int) env('SKOLARIS_API_TOKEN_TTL', 55),

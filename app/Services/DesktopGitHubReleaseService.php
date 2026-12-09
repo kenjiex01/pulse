@@ -170,7 +170,7 @@ class DesktopGitHubReleaseService
 
     private function releaseExists(string $repository, string $tag): bool
     {
-        $result = Process::timeout(60)->run([
+        $result = Process::timeout(300)->run([
             'gh', 'release', 'view', $tag, '--repo', $repository,
         ]);
 

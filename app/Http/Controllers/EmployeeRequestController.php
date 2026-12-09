@@ -71,6 +71,8 @@ class EmployeeRequestController extends Controller
 
     public function pull(Request $request): RedirectResponse
     {
+        @set_time_limit(max(300, (int) config('skolaris.employee_requests_pull_timeout', 300) * 3));
+
         try {
             $summary = $this->pulls->pull($request->user());
         } catch (RuntimeException $exception) {

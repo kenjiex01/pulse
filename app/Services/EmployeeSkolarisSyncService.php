@@ -142,6 +142,7 @@ class EmployeeSkolarisSyncService
             'updated' => 0,
             'failed' => [],
         ];
+        $appliedUpdateIds = [];
 
         foreach ($wanted as $key) {
             $row = $byKey[strtolower($key)] ?? null;
@@ -155,7 +156,7 @@ class EmployeeSkolarisSyncService
             }
 
             try {
-                $this->applyCandidate($row);
+                $appliedUpdateIds = array_merge($appliedUpdateIds, $this->applyCandidate($row));
                 $result['applied']++;
                 $result['updated']++;
             } catch (Throwable $exception) {
@@ -166,9 +167,22 @@ class EmployeeSkolarisSyncService
             }
         }
 
+        $this->markUpdatesAppliedInChunks($appliedUpdateIds);
         $this->forgetPendingCache();
 
         return $result;
+    }
+
+    /**
+     * @param  list<int>  $updateIds
+     */
+    private function markUpdatesAppliedInChunks(array $updateIds): void
+    {
+        $updateIds = array_values(array_unique(array_filter(array_map('intval', $updateIds), fn (int $id) => $id > 0)));
+
+        foreach (array_chunk($updateIds, 500) as $chunk) {
+            $this->skolarisApi->markLocalEmployeeUpdatesApplied($chunk);
+        }
     }
 
     /**
@@ -464,8 +478,9 @@ class EmployeeSkolarisSyncService
 
     /**
      * @param  array<string, mixed>  $candidate
+     * @return list<int>  update_ids to mark applied on Skolaris after a successful batch apply
      */
-    private function applyCandidate(array $candidate): void
+    private function applyCandidate(array $candidate): array
     {
         if (! ($candidate['can_sync'] ?? false)) {
             throw new RuntimeException('No People360 employee with this employee ID.');
@@ -497,7 +512,7 @@ class EmployeeSkolarisSyncService
             );
         });
 
-        $this->skolarisApi->markLocalEmployeeUpdatesApplied($updateIds);
+        return $updateIds;
     }
 
     private function fieldLabel(string $field): string
