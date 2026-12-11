@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Services\EmployeeSkolarisSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Throwable;
 
 class EmployeeSkolarisSyncController extends Controller
 {
@@ -48,7 +49,22 @@ class EmployeeSkolarisSyncController extends Controller
             'employee_numbers.*' => ['required', 'string', 'max:50'],
         ]);
 
-        $result = $this->syncService->apply($validated['employee_numbers']);
+        try {
+            $result = $this->syncService->apply($validated['employee_numbers']);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json([
+                'ok' => false,
+                'applied' => 0,
+                'created' => 0,
+                'updated' => 0,
+                'failed' => [],
+                'message' => $exception->getMessage() !== ''
+                    ? $exception->getMessage()
+                    : 'Approve failed.',
+            ], 500);
+        }
 
         return response()->json([
             'ok' => $result['failed'] === [],

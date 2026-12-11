@@ -223,6 +223,52 @@ class EmployeeSkolarisSyncTest extends TestCase
         });
     }
 
+    public function test_apply_does_not_mark_document_rows_applied(): void
+    {
+        $employee = $this->createPulseEmployee(['first_name' => 'Old']);
+
+        $this->fakeLocalUpdates([
+            $this->pendingUpdate(44, $employee->employee_id, 'first_name', 'Juan'),
+            $this->pendingUpdate(99, $employee->employee_id, 'document_verification', '{"verified_status":"verified"}'),
+        ]);
+
+        $user = User::query()->firstOrFail();
+        $this->actingAs($user)->getJson(route('employees.sync.pending'))->assertOk();
+
+        $this->actingAs($user)->postJson(route('employees.sync.apply'), [
+            'employee_numbers' => [(string) $employee->employee_id],
+        ])->assertOk()->assertJsonPath('updated', 1);
+
+        Http::assertSent(function ($request) {
+            return $request->method() === 'POST'
+                && str_contains($request->url(), 'local-employee-updates/mark-applied')
+                && $request['update_ids'] === [44];
+        });
+    }
+
+    public function test_apply_still_saves_profiles_when_mark_applied_returns_server_error(): void
+    {
+        $employee = $this->createPulseEmployee(['first_name' => 'Old']);
+
+        $this->fakeLocalUpdates([
+            $this->pendingUpdate(44, $employee->employee_id, 'first_name', 'Juan'),
+        ], markAppliedStatus: 500);
+
+        $user = User::query()->firstOrFail();
+        $this->actingAs($user)->getJson(route('employees.sync.pending'))->assertOk();
+
+        $apply = $this->actingAs($user)->postJson(route('employees.sync.apply'), [
+            'employee_numbers' => [(string) $employee->employee_id],
+        ]);
+
+        $apply->assertOk()
+            ->assertJsonPath('updated', 1);
+
+        $this->assertNotSame([], $apply->json('failed'));
+        $employee->refresh();
+        $this->assertSame('Juan', $employee->first_name);
+    }
+
     public function test_index_shows_approve_button(): void
     {
         $this->actingAs(User::query()->firstOrFail())
@@ -258,9 +304,9 @@ class EmployeeSkolarisSyncTest extends TestCase
      * @param  array<string, array<string, mixed>>  $timekeepingCards
      * @param  array<string, array<int, array<string, mixed>>>  $updatesByEmployeeId
      */
-    private function fakeLocalUpdates(array $updates, array $timekeepingCards = [], array $updatesByEmployeeId = []): void
+    private function fakeLocalUpdates(array $updates, array $timekeepingCards = [], array $updatesByEmployeeId = [], int $markAppliedStatus = 200): void
     {
-        Http::fake(function ($request) use ($updates, $timekeepingCards, $updatesByEmployeeId) {
+        Http::fake(function ($request) use ($updates, $timekeepingCards, $updatesByEmployeeId, $markAppliedStatus) {
             $url = $request->url();
 
             if (preg_match('#timekeeping/employees/(\d+)/attendance#', $url, $matches) === 1) {
@@ -279,10 +325,10 @@ class EmployeeSkolarisSyncTest extends TestCase
 
             if (str_contains($url, 'local-employee-updates/mark-applied')) {
                 return Http::response([
-                    'success' => true,
-                    'message' => 'Updates marked as applied',
-                    'data' => [],
-                ]);
+                    'success' => $markAppliedStatus < 400,
+                    'message' => $markAppliedStatus < 400 ? 'Updates marked as applied' : 'Server Error',
+                    'data' => ['marked_count' => 0],
+                ], $markAppliedStatus);
             }
 
             if (str_contains($url, 'local-employee-updates')) {

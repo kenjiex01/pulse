@@ -152,6 +152,7 @@ class EmployeeSkolarisSyncService
                     'employee_number' => $key,
                     'message' => 'This profile is no longer pending. Refresh the list and try again.',
                 ];
+
                 continue;
             }
 
@@ -162,12 +163,22 @@ class EmployeeSkolarisSyncService
             } catch (Throwable $exception) {
                 $result['failed'][] = [
                     'employee_number' => $key,
-                    'message' => $exception->getMessage(),
+                    'message' => $this->shortError($exception),
                 ];
             }
         }
 
-        $this->markUpdatesAppliedInChunks($appliedUpdateIds);
+        if ($appliedUpdateIds !== []) {
+            try {
+                $this->markUpdatesAppliedInChunks($appliedUpdateIds);
+            } catch (Throwable $exception) {
+                $result['failed'][] = [
+                    'employee_number' => 'ISKOLARIS',
+                    'message' => 'Saved in People360, but ISKOLARIS did not confirm the approval: '.$this->shortError($exception),
+                ];
+            }
+        }
+
         $this->forgetPendingCache();
 
         return $result;
@@ -180,9 +191,19 @@ class EmployeeSkolarisSyncService
     {
         $updateIds = array_values(array_unique(array_filter(array_map('intval', $updateIds), fn (int $id) => $id > 0)));
 
-        foreach (array_chunk($updateIds, 500) as $chunk) {
+        foreach (array_chunk($updateIds, 100) as $chunk) {
             $this->skolarisApi->markLocalEmployeeUpdatesApplied($chunk);
         }
+    }
+
+    private function shortError(Throwable $exception): string
+    {
+        $message = trim($exception->getMessage());
+        if ($message === '') {
+            $message = 'Unexpected error while approving this profile.';
+        }
+
+        return mb_substr($message, 0, 240);
     }
 
     /**
@@ -478,7 +499,7 @@ class EmployeeSkolarisSyncService
 
     /**
      * @param  array<string, mixed>  $candidate
-     * @return list<int>  update_ids to mark applied on Skolaris after a successful batch apply
+     * @return list<int> update_ids to mark applied on Skolaris after a successful batch apply
      */
     private function applyCandidate(array $candidate): array
     {
@@ -487,7 +508,7 @@ class EmployeeSkolarisSyncService
         }
 
         $attributes = $candidate['attributes'] ?? [];
-        $updateIds = array_values(array_filter(array_map('intval', $candidate['update_ids'] ?? [])));
+        $updateIds = $this->appliedUpdateIds($candidate);
 
         if ($attributes === [] || $updateIds === []) {
             throw new RuntimeException('No applicable field updates for this employee.');
@@ -498,8 +519,10 @@ class EmployeeSkolarisSyncService
             throw new RuntimeException('People360 employee record was not found.');
         }
 
-        DB::transaction(function () use ($employee, $attributes): void {
-            $oldValues = $employee->logSnapshot();
+        $fields = array_keys(self::APPLY_FIELDS);
+
+        DB::transaction(function () use ($employee, $attributes, $fields): void {
+            $oldValues = $employee->only($fields);
             $employee->update($attributes);
 
             SysLogService::record(
@@ -507,12 +530,37 @@ class EmployeeSkolarisSyncService
                 table: 'tbl_employees',
                 recordId: $employee->employee_id,
                 oldValues: $oldValues,
-                newValues: $employee->fresh()->logSnapshot(),
+                newValues: $employee->fresh()?->only($fields) ?? $employee->only($fields),
                 description: 'Synced pending ISKOLARIS field updates: '.$employee->employee_number,
             );
         });
 
         return $updateIds;
+    }
+
+    /**
+     * Only the field rows People360 applied. Document and other non-profile
+     * rows stay pending and are not sent to mark-applied.
+     *
+     * @param  array<string, mixed>  $candidate
+     * @return list<int>
+     */
+    private function appliedUpdateIds(array $candidate): array
+    {
+        $ids = [];
+
+        foreach ($candidate['changes'] ?? [] as $change) {
+            if (! is_array($change)) {
+                continue;
+            }
+
+            $id = (int) ($change['update_id'] ?? 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     private function fieldLabel(string $field): string

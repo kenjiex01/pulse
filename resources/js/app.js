@@ -7097,7 +7097,7 @@ tr { page-break-inside: avoid; }
             setSuccess('');
             setError('');
 
-            const chunkSize = 25;
+            const chunkSize = 10;
             let created = 0;
             let updated = 0;
             const failed = [];
