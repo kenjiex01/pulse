@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -70,7 +71,7 @@ class DesktopSqliteToMysqlImporter
         }
     }
 
-    private function copyTable(\PDO $sqlite, string $table, \Illuminate\Database\Connection $connection): void
+    private function copyTable(\PDO $sqlite, string $table, Connection $connection): void
     {
         $quoted = '"'.str_replace('"', '""', $table).'"';
         $count = (int) $sqlite->query("SELECT COUNT(*) FROM {$quoted}")->fetchColumn();
@@ -92,7 +93,7 @@ class DesktopSqliteToMysqlImporter
                 break;
             }
 
-            $normalized = array_map(fn (array $row) => $this->normalizeRow($row), $rows);
+            $normalized = array_map(fn (array $row) => $this->normalizeRow($row, $table), $rows);
             $allowed = array_flip(Schema::getColumnListing($table));
             $normalized = array_map(
                 fn (array $row) => array_intersect_key($row, $allowed),
@@ -108,7 +109,7 @@ class DesktopSqliteToMysqlImporter
     /**
      * @param  list<array<string, mixed>>  $rows
      */
-    private function insertChunk(\Illuminate\Database\Connection $connection, string $table, array $rows): void
+    private function insertChunk(Connection $connection, string $table, array $rows): void
     {
         if ($rows === []) {
             return;
@@ -130,7 +131,7 @@ class DesktopSqliteToMysqlImporter
     /**
      * @param  array<string, mixed>  $row
      */
-    private function insertOne(\Illuminate\Database\Connection $connection, string $table, array $row): void
+    private function insertOne(Connection $connection, string $table, array $row): void
     {
         $attempt = $row;
 
@@ -162,7 +163,7 @@ class DesktopSqliteToMysqlImporter
      * @return array<string, mixed>|null Null skips a duplicate primary key.
      */
     private function adjustDuplicateRow(
-        \Illuminate\Database\Connection $connection,
+        Connection $connection,
         string $table,
         array $row,
         QueryException $exception,
@@ -208,7 +209,7 @@ class DesktopSqliteToMysqlImporter
      * @param  array<string, mixed>  $row
      */
     private function suffixUniqueValue(
-        \Illuminate\Database\Connection $connection,
+        Connection $connection,
         string $table,
         string $column,
         string $value,
@@ -243,16 +244,55 @@ class DesktopSqliteToMysqlImporter
         return $sqlState === '23000' && str_contains($exception->getMessage(), 'Duplicate entry');
     }
 
-    /** @param array<string, mixed> $row */
-    private function normalizeRow(array $row): array
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function normalizeRow(array $row, string $table): array
     {
+        $maxLengths = $this->varcharMaxLengths($table);
+
         foreach ($row as $key => $value) {
+            if (! is_string($value)) {
+                continue;
+            }
+
             if ($value === '') {
                 // Keep empty strings — MySQL columns may be NOT NULL varchar.
                 continue;
             }
+
+            if (! isset($maxLengths[$key])) {
+                continue;
+            }
+
+            if (strlen($value) > $maxLengths[$key]) {
+                $row[$key] = mb_substr($value, 0, $maxLengths[$key]);
+            }
         }
 
         return $row;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function varcharMaxLengths(string $table): array
+    {
+        $lengths = [];
+
+        foreach (Schema::getColumns($table) as $definition) {
+            $name = (string) ($definition['name'] ?? '');
+
+            if ($name === '') {
+                continue;
+            }
+
+            if (preg_match('/\((\d+)\)/', (string) ($definition['type'] ?? ''), $match) === 1) {
+                $lengths[$name] = (int) $match[1];
+            }
+        }
+
+        return $lengths;
     }
 }
