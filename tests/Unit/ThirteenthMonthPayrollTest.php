@@ -51,6 +51,29 @@ class ThirteenthMonthPayrollTest extends TestCase
             (int) $other->payroll_batch_id,
         ]));
 
+        $holidayBatch = $this->batchWithGross($user, $employee, PayType::SEMI_MONTHLY, 13, PayrollBatchStatus::POSTED, 12000, 0);
+        $holidayDetailId = PayrollBatchDetail::query()
+            ->where('payroll_batch_id', $holidayBatch->payroll_batch_id)
+            ->value('payroll_batch_detail_id');
+        PayrollIncome::query()->create([
+            'payroll_batch_detail_id' => $holidayDetailId,
+            'income_type_id' => IncomeType::query()->where('income_type_code', 'HOLI')->value('income_type_id'),
+            'taxable' => 2400,
+            'non_taxable' => 0,
+            'is_manual' => false,
+        ]);
+        PayrollIncome::query()->create([
+            'payroll_batch_detail_id' => $holidayDetailId,
+            'income_type_id' => IncomeType::query()->where('income_type_code', 'OVRT')->value('income_type_id'),
+            'taxable' => 1200,
+            'non_taxable' => 0,
+            'is_manual' => false,
+        ]);
+
+        $this->assertSame(1100.0, $service->thirteenthMonthPay((int) $employee->employee_id, [
+            (int) $holidayBatch->payroll_batch_id,
+        ]));
+
         $calendar = PayrollCalendar::query()->create([
             'pay_type_id' => PayType::THIRTEENTH_MONTH,
             'pay_year' => 2026,

@@ -84,6 +84,16 @@
             <input id="autofill-occurrences" type="number" name="occurrences" class="form-input" min="1" value="{{ old('occurrences') }}">
             @error('occurrences')<p class="form-error">{{ $message }}</p>@enderror
         </div>
+    @elseif ($payTypeId === PayType::SPECIAL)
+        <div>
+            <label class="form-label" for="autofill-date-to">Date To <span class="text-red-500">*</span></label>
+            <input id="autofill-date-to" type="date" name="date_to" class="form-input" required value="{{ old('date_to') }}">
+            @error('date_to')<p class="form-error">{{ $message }}</p>@enderror
+        </div>
+        @include('payroll.calendar._special-leave-fields', [
+            'fieldIdPrefix' => 'autofill-',
+            'period' => null,
+        ])
     @elseif ($payTypeId === PayType::THIRTEENTH_MONTH)
         <div>
             <label class="form-label" for="autofill-date-to">Date To <span class="text-red-500">*</span></label>

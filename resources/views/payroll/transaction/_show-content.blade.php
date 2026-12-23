@@ -71,7 +71,20 @@
                     <li>None selected.</li>
                 @endforelse
             </ul>
-            <p class="mt-2 text-xs text-gray-500">13th month pay is each employee's gross on these batches, divided by 12.</p>
+            <p class="mt-2 text-xs text-gray-500">13th month pay is each employee's pay on these batches, excluding holiday pay, divided by 12.</p>
+        </div>
+    @endif
+
+    @if ((int) ($batch->payrollCalendar?->pay_type_id) === \App\Models\PayType::SPECIAL)
+        @php
+            $specialCalendar = $batch->payrollCalendar;
+        @endphp
+        <div class="rounded-lg border border-gray-200 px-3 py-2">
+            <p class="text-xs text-gray-500">Leave credits</p>
+            <p class="mt-1 text-sm font-medium text-gray-900">
+                {{ $specialCalendar->leave_days !== null ? rtrim(rtrim((string) $specialCalendar->leave_days, '0'), '.') : '—' }} day(s) · Basic Income
+            </p>
+            <p class="mt-2 text-xs text-gray-500">Each employee is paid the Leave Days × daily rate from Employee Salary, as Basic Income. Only employees with at least 1 year of service as of {{ $specialCalendar->dt_to->format('M j, Y') }} can be added.</p>
         </div>
     @endif
 

@@ -28,6 +28,7 @@ class PayrollCalendarGeneratorService
             PayType::SEMI_MONTHLY => $this->generateSemiMonthly($input),
             PayType::MONTHLY => $this->generateMonthly($input),
             PayType::THIRTEENTH_MONTH => $this->generateThirteenthMonth($input),
+            PayType::SPECIAL => $this->generateSpecial($input),
             default => throw new InvalidArgumentException('Unsupported pay type.'),
         };
     }
@@ -294,6 +295,30 @@ class PayrollCalendarGeneratorService
                 (bool) ($input['is_allowance_period'] ?? false),
             ),
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return Collection<int, PayrollCalendar>
+     */
+    private function generateSpecial(array $input): Collection
+    {
+        $payYear = (int) $input['pay_year'];
+        $period = $this->createPeriod(
+            PayType::SPECIAL,
+            $payYear,
+            PayrollCalendarModule::nextPayPeriod(PayType::SPECIAL, $payYear),
+            Carbon::parse($input['date_from'])->startOfDay(),
+            Carbon::parse($input['date_to'])->startOfDay(),
+            (bool) ($input['is_regular_period'] ?? false),
+            (bool) ($input['is_allowance_period'] ?? false),
+        );
+
+        $period->update([
+            'leave_days' => round((float) $input['leave_days'], 2),
+        ]);
+
+        return collect([$period]);
     }
 
     private function createPeriod(

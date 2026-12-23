@@ -131,11 +131,6 @@ class EmployeeSkolarisSyncService
             $syncKeys,
         ), fn (string $key) => $key !== '')));
 
-        $byKey = [];
-        foreach ($this->pendingCandidates() as $row) {
-            $byKey[strtolower((string) $row['sync_key'])] = $row;
-        }
-
         $result = [
             'applied' => 0,
             'created' => 0,
@@ -145,7 +140,16 @@ class EmployeeSkolarisSyncService
         $appliedUpdateIds = [];
 
         foreach ($wanted as $key) {
-            $row = $byKey[strtolower($key)] ?? null;
+            try {
+                $row = $this->buildCandidateForSyncKey($key);
+            } catch (Throwable $exception) {
+                $result['failed'][] = [
+                    'employee_number' => $key,
+                    'message' => $this->shortError($exception),
+                ];
+
+                continue;
+            }
 
             if ($row === null) {
                 $result['failed'][] = [
@@ -258,41 +262,98 @@ class EmployeeSkolarisSyncService
         $pending = [];
 
         foreach ($grouped as $employeeId => $rows) {
-            $skolarisCard = [];
-            $pulse = $this->matchPulseEmployee((string) $employeeId);
-
-            if ($pulse === null) {
-                $skolarisCard = $this->skolarisApi->timekeepingEmployeeCard($employeeId);
-                $skolarisNumber = trim((string) ($skolarisCard['employee_number'] ?? ''));
-                if ($skolarisNumber !== '') {
-                    $pulse = $this->matchPulseEmployee($skolarisNumber);
-                }
+            $candidate = $this->candidateFromUpdateRows((string) $employeeId, $rows);
+            if ($candidate !== null) {
+                $pending[] = $candidate;
             }
-
-            $changes = $this->changesForGroup($rows, $pulse);
-
-            if ($changes === []) {
-                continue;
-            }
-
-            $attributes = $this->attributesFromUpdates($rows);
-
-            $pending[] = [
-                'sync_key' => (string) $employeeId,
-                'pulse_employee_number' => $pulse?->employee_number,
-                'name' => $this->candidateDisplayName($pulse, (string) $employeeId, $rows, $attributes, $skolarisCard),
-                'kind' => $pulse ? 'changed' : 'unmatched',
-                'can_sync' => $pulse !== null,
-                'changes' => $changes,
-                'update_ids' => array_map(fn (array $row) => (int) $row['update_id'], $rows),
-                'attributes' => $attributes,
-                'employee_id' => $pulse?->employee_id,
-            ];
         }
 
         usort($pending, fn (array $left, array $right) => strcasecmp((string) $left['name'], (string) $right['name']));
 
         return $pending;
+    }
+
+    /**
+     * Resolve one pending row for approve — avoids reloading the full global pending feed.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function buildCandidateForSyncKey(string $syncKey): ?array
+    {
+        $syncKey = trim($syncKey);
+        if ($syncKey === '') {
+            return null;
+        }
+
+        $rows = [];
+        foreach ($this->skolarisApi->listLocalEmployeeUpdates('pending', 500, $syncKey) as $update) {
+            if (! is_array($update)) {
+                continue;
+            }
+
+            $field = trim((string) ($update['field_name'] ?? ''));
+            $updateId = (int) ($update['update_id'] ?? 0);
+            if ($field === '' || $updateId <= 0) {
+                continue;
+            }
+
+            if (($update['status'] ?? 'pending') !== 'pending') {
+                continue;
+            }
+
+            $rows[] = $update;
+        }
+
+        if ($rows === []) {
+            return null;
+        }
+
+        $grouped = $this->fillProfileUpdatesHiddenByNewerRows([$syncKey => $rows]);
+        $merged = $grouped[$syncKey] ?? [];
+
+        return $this->candidateFromUpdateRows($syncKey, $merged);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<string, mixed>|null
+     */
+    private function candidateFromUpdateRows(string $employeeId, array $rows): ?array
+    {
+        if ($rows === []) {
+            return null;
+        }
+
+        $skolarisCard = [];
+        $pulse = $this->matchPulseEmployee($employeeId);
+
+        if ($pulse === null) {
+            $skolarisCard = $this->skolarisApi->timekeepingEmployeeCard($employeeId);
+            $skolarisNumber = trim((string) ($skolarisCard['employee_number'] ?? ''));
+            if ($skolarisNumber !== '') {
+                $pulse = $this->matchPulseEmployee($skolarisNumber);
+            }
+        }
+
+        $changes = $this->changesForGroup($rows, $pulse);
+
+        if ($changes === []) {
+            return null;
+        }
+
+        $attributes = $this->attributesFromUpdates($rows);
+
+        return [
+            'sync_key' => $employeeId,
+            'pulse_employee_number' => $pulse?->employee_number,
+            'name' => $this->candidateDisplayName($pulse, $employeeId, $rows, $attributes, $skolarisCard),
+            'kind' => $pulse ? 'changed' : 'unmatched',
+            'can_sync' => $pulse !== null,
+            'changes' => $changes,
+            'update_ids' => array_map(fn (array $row) => (int) $row['update_id'], $rows),
+            'attributes' => $attributes,
+            'employee_id' => $pulse?->employee_id,
+        ];
     }
 
     /**

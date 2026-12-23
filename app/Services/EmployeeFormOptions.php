@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\City;
 use App\Models\BasicComputation;
+use App\Models\City;
 use App\Models\College;
 use App\Models\Country;
 use App\Models\DeductionType;
@@ -53,7 +53,7 @@ class EmployeeFormOptions
             'employmentTypes' => EmploymentType::query()->active()->orderBy('sort_order')->orderBy('type_name')->get(),
             'employeeDepartments' => EmployeeDepartment::query()->active()->orderBy('sort_order')->orderBy('department_name')->get(),
             'payTypes' => PayType::query()
-                ->where('pay_type_id', '!=', PayType::THIRTEENTH_MONTH)
+                ->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES)
                 ->orderBy('pay_type_id')
                 ->get(),
             'basicComputations' => BasicComputation::query()->orderBy('basic_computation_id')->get(),

@@ -66,6 +66,8 @@
     @include('payroll.reports._bir-2316-document', ['preview' => $preview, 'forPdf' => true])
 @elseif (($preview['meta']['layout'] ?? null) === 'attendance_view' && ! empty($preview['meta']['sections']))
     @include('payroll.reports._attendance-view-document', ['preview' => $preview, 'forPdf' => true])
+@elseif (($preview['meta']['layout'] ?? null) === 'perfect_attendance')
+    @include('payroll.reports._perfect-attendance-list', ['preview' => $preview, 'forPdf' => true])
 @else
         <h1 style="font-size:18px;font-weight:700;margin:0 0 4px;color:#111;">{{ $preview['title'] ?? 'Report Preview' }}</h1>
         @if (! empty($preview['meta']['filter_summary']))

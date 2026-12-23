@@ -106,6 +106,7 @@ class PayrollCalendarController extends Controller
                 'calendar_month' => $validated['calendar_month'] ?? (int) Carbon::parse($validated['date_from'])->format('n'),
                 'is_regular_period' => ($validated['is_regular_period'] ?? false) ? true : null,
                 'is_allowance_period' => ($validated['is_allowance_period'] ?? false) ? true : null,
+                ...$this->specialLeaveAttributes($validated, $payTypeId),
             ]);
 
             $this->scheduleService->attachDefaultSchedule($period);
@@ -152,6 +153,7 @@ class PayrollCalendarController extends Controller
             'calendar_month' => $validated['calendar_month'] ?? (int) Carbon::parse($validated['date_from'])->format('n'),
             'is_regular_period' => ($validated['is_regular_period'] ?? false) ? true : null,
             'is_allowance_period' => ($validated['is_allowance_period'] ?? false) ? true : null,
+            ...$this->specialLeaveAttributes($validated, $payTypeId),
         ]);
 
         $this->scopeService->sync(
@@ -390,6 +392,7 @@ class PayrollCalendarController extends Controller
             ],
             'user_types' => ['required', 'array', 'min:1'],
             'user_types.*' => ['string', Rule::in(PayrollCalendarModule::userTypeKeys())],
+            ...$this->specialLeaveRules($payTypeId),
         ]);
 
         $validated['college_codes'] = collect($validated['college_codes'] ?? [])
@@ -462,6 +465,9 @@ class PayrollCalendarController extends Controller
             PayType::THIRTEENTH_MONTH => array_merge($baseRules, [
                 'date_to' => ['required', 'date', 'after_or_equal:date_from'],
             ]),
+            PayType::SPECIAL => array_merge($baseRules, [
+                'date_to' => ['required', 'date', 'after_or_equal:date_from'],
+            ], $this->specialLeaveRules($payTypeId)),
             default => $baseRules,
         };
 
@@ -478,7 +484,7 @@ class PayrollCalendarController extends Controller
         }
 
         if ($payTypeId === PayType::DAILY && blank($validated['date_to'] ?? null) && blank($validated['occurrences'] ?? null)) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+            throw ValidationException::withMessages([
                 'date_to' => 'Provide either Date To or Occurrences.',
             ]);
         }
@@ -487,13 +493,13 @@ class PayrollCalendarController extends Controller
             $mode = $validated['range_mode'] ?? 'date_to';
 
             if ($mode === 'date_to' && blank($validated['date_to'] ?? null)) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'date_to' => 'Date To is required.',
                 ]);
             }
 
             if ($mode === 'occurrences' && blank($validated['occurrences'] ?? null)) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'occurrences' => 'Occurrences is required.',
                 ]);
             }
@@ -502,6 +508,35 @@ class PayrollCalendarController extends Controller
         $this->assertPeriodComputationFlags($request);
 
         return $validated;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function specialLeaveRules(int $payTypeId): array
+    {
+        if ($payTypeId !== PayType::SPECIAL) {
+            return [];
+        }
+
+        return [
+            'leave_days' => ['required', 'numeric', 'min:0.5', 'max:365'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function specialLeaveAttributes(array $validated, int $payTypeId): array
+    {
+        if ($payTypeId !== PayType::SPECIAL) {
+            return [];
+        }
+
+        return [
+            'leave_days' => round((float) $validated['leave_days'], 2),
+        ];
     }
 
     private function assertPeriodComputationFlags(Request $request): void

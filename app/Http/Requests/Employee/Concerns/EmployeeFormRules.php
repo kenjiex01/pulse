@@ -3,13 +3,15 @@
 namespace App\Http\Requests\Employee\Concerns;
 
 use App\Models\Employee;
+use App\Models\EmployeeCampusAssignment;
+use App\Models\EmployeeCategory;
 use App\Models\EmployeeEmploymentInformation;
 use App\Models\PayType;
 use App\Rules\GovernmentIdNumber;
 use App\Services\EmployeeCampusAssignmentSync;
-use App\Support\GovernmentIdNumbers;
 use App\Services\EmployeeEmploymentSync;
 use App\Services\EmployeeSalarySync;
+use App\Support\GovernmentIdNumbers;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -32,7 +34,7 @@ trait EmployeeFormRules
             'suffix' => ['nullable', 'string', 'max:20'],
             'is_hybrid' => ['sometimes', 'boolean'],
             'employment_informations' => ['required', 'array', 'min:1', 'max:2'],
-            'employment_informations.*.user_type' => ['required', Rule::in(\App\Models\EmployeeCategory::knownCodes())],
+            'employment_informations.*.user_type' => ['required', Rule::in(EmployeeCategory::knownCodes())],
             'employment_informations.*.position' => ['nullable', 'string', 'max:150'],
             'employment_informations.*.designation' => ['nullable', 'string', 'max:150'],
             'employment_informations.*.rank' => ['nullable', 'string', 'max:150'],
@@ -49,7 +51,7 @@ trait EmployeeFormRules
             'employee_salaries.*.basic_computation_id' => ['required', Rule::exists('lu_basic_computations', 'basic_computation_id')],
             'employee_salaries.*.pay_type_id' => [
                 'required',
-                Rule::exists('lu_pay_types', 'pay_type_id')->whereNot('pay_type_id', PayType::THIRTEENTH_MONTH),
+                Rule::exists('lu_pay_types', 'pay_type_id')->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES),
             ],
             'employee_salaries.*.rate_group_id' => ['required', Rule::exists('tbl_rate_groups', 'rate_group_id')],
             'employee_salaries.*.nd_rate_group_id' => ['nullable', Rule::exists('tbl_nd_rate_groups', 'nd_rate_group_id')],
@@ -286,7 +288,7 @@ trait EmployeeFormRules
                     continue;
                 }
 
-                $duplicate = \App\Models\EmployeeCampusAssignment::query()
+                $duplicate = EmployeeCampusAssignment::query()
                     ->where('campus_id', $campusId)
                     ->where('biometric_id', $biometricId)
                     ->when($employeeId, fn ($query) => $query->where('employee_id', '!=', $employeeId))

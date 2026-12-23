@@ -392,5 +392,26 @@ class ReportSeeder extends Seeder
         $attendanceReport->fileTypes()->sync([
             $excel->report_file_type_id,
         ]);
+
+        $perfectAttendance = Report::query()->updateOrCreate(
+            [
+                'report_classification_id' => $timekeeping->report_classification_id,
+                'title' => 'Perfect Attendance',
+            ],
+            [
+                'report_group_id' => $attendanceReports->report_group_id,
+                'description' => 'Monthly perfect attendance for the selected categories. Excel is the 1/0 grid. PDF lists only the employees with perfect attendance, one month per page.',
+                'options_key' => 'perfect-attendance',
+                'generator_key' => 'perfect-attendance',
+                'sort_order' => 3,
+                'is_active' => true,
+            ],
+        );
+
+        $perfectAttendance->fileTypes()->sync([
+            $html->report_file_type_id,
+            $excel->report_file_type_id,
+            $pdf->report_file_type_id,
+        ]);
     }
 }

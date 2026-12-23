@@ -16,6 +16,11 @@ class PayType extends Model
 
     public const THIRTEENTH_MONTH = 5;
 
+    public const SPECIAL = 6;
+
+    /** @var list<int> */
+    public const NON_SALARY_PAY_TYPES = [self::THIRTEENTH_MONTH, self::SPECIAL];
+
     public $timestamps = false;
 
     protected $table = 'lu_pay_types';

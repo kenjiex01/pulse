@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CompanyDocumentForm;
 use App\Models\Employee;
+use App\Models\EmployeeCategory;
 use App\Models\PayrollBatch;
 use App\Models\PayrollBatchDetail;
 use App\Models\PayrollBatchStatus;
@@ -16,6 +17,7 @@ use App\Support\PayrollReportsModule;
 use App\Support\ReportPdfDownload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\App;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
@@ -93,6 +95,9 @@ class PayrollReportsController extends Controller
             'memoForms' => $replayValidation && $selectedReport && $selectedReport->options_key === 'memo'
                 ? $this->memoFormsForReportOptions()
                 : collect(),
+            'employeeCategories' => $replayValidation && $selectedReport && $selectedReport->options_key === 'perfect-attendance'
+                ? $this->employeeCategoriesForReportOptions()
+                : collect(),
             'detailColumns' => config('payroll_reports.detail_columns', []),
             'sortColumns' => config('payroll_reports.sort_columns', []),
             'groupColumns' => config('payroll_reports.group_columns', []),
@@ -132,6 +137,10 @@ class PayrollReportsController extends Controller
 
         if ($report->options_key === 'memo') {
             $viewData['memoForms'] = $this->memoFormsForReportOptions();
+        }
+
+        if ($report->options_key === 'perfect-attendance') {
+            $viewData['employeeCategories'] = $this->employeeCategoriesForReportOptions();
         }
 
         return view($optionsConfig['view'], $viewData);
@@ -330,7 +339,7 @@ class PayrollReportsController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, Employee>
+     * @return Collection<int, Employee>
      */
     private function employeesForReportOptions(?User $user)
     {
@@ -357,7 +366,7 @@ class PayrollReportsController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, CompanyDocumentForm>
+     * @return Collection<int, CompanyDocumentForm>
      */
     private function memoFormsForReportOptions()
     {
@@ -371,5 +380,17 @@ class PayrollReportsController extends Controller
                 'code',
                 'name',
             ]);
+    }
+
+    /**
+     * @return Collection<int, EmployeeCategory>
+     */
+    private function employeeCategoriesForReportOptions()
+    {
+        return EmployeeCategory::query()
+            ->active()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
     }
 }

@@ -1,27 +1,28 @@
 <?php
 
-use App\Http\Controllers\DesktopInstallerUpdateController;
-use App\Http\Controllers\DesktopUpdaterController;
-use App\Http\Controllers\DocumentPreviewEngineController;
-use App\Http\Controllers\DatabaseBackupController;
-use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\Auth\LoginController;
-use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\EmployeeController;
-use App\Http\Controllers\EmployeeRequestController;
-use App\Http\Controllers\EmployeeCredentialController;
-use App\Http\Controllers\EmployeeDeductionController;
-use App\Http\Controllers\EmployeeLoanController;
-use App\Http\Controllers\EmployeeLookupController;
-use App\Http\Controllers\EmployeeSkolarisSyncController;
-use App\Http\Controllers\EmployeeUploadController;
-use App\Http\Controllers\HrLookupController;
-use App\Http\Controllers\HrSetupController;
 use App\Http\Controllers\BirFormSettingsController;
 use App\Http\Controllers\CompanyDocumentDesignerController;
 use App\Http\Controllers\CompanyDocumentFormController;
 use App\Http\Controllers\CompanyDocumentSubmissionController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DatabaseBackupController;
+use App\Http\Controllers\DatabaseController;
+use App\Http\Controllers\DesktopInstallerUpdateController;
+use App\Http\Controllers\DesktopUpdaterController;
+use App\Http\Controllers\DocumentPreviewEngineController;
+use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeCredentialController;
+use App\Http\Controllers\EmployeeDeductionController;
+use App\Http\Controllers\EmployeeLoanController;
+use App\Http\Controllers\EmployeeLookupController;
+use App\Http\Controllers\EmployeeRequestController;
+use App\Http\Controllers\EmployeeSkolarisSyncController;
+use App\Http\Controllers\EmployeeUploadController;
 use App\Http\Controllers\GovernmentTablesController;
+use App\Http\Controllers\HolidaySettingsController;
+use App\Http\Controllers\HrLookupController;
+use App\Http\Controllers\HrSetupController;
 use App\Http\Controllers\PayrollCalendarController;
 use App\Http\Controllers\PayrollDisputeController;
 use App\Http\Controllers\PayrollMaintenanceController;
@@ -29,18 +30,25 @@ use App\Http\Controllers\PayrollReportsController;
 use App\Http\Controllers\PayrollTransactionController;
 use App\Http\Controllers\RateDefinitionController;
 use App\Http\Controllers\RoleController;
-use App\Http\Controllers\HolidaySettingsController;
 use App\Http\Controllers\ShiftCodeController;
 use App\Http\Controllers\TimeCapturingSettingsController;
 use App\Http\Controllers\TimekeepingEmployeeLoadController;
+use App\Http\Controllers\TimekeepingEmployeeProfileController;
 use App\Http\Controllers\TimekeepingMemoController;
 use App\Http\Controllers\TimekeepingMemoSetupController;
-use App\Http\Controllers\TimekeepingEmployeeProfileController;
 use App\Http\Controllers\TimekeepingPolicyController;
 use App\Http\Controllers\TimekeepingTemplateController;
 use App\Http\Controllers\TimeLogsController;
 use App\Http\Controllers\UserController;
+use App\Support\GovernmentTables;
 use App\Support\HrLookup;
+use App\Support\PayrollCalendarModule;
+use App\Support\PayrollMaintenance;
+use App\Support\PayrollTransactionModule;
+use App\Support\RateDefinition;
+use App\Support\TimekeepingPolicy;
+use App\Support\TimeLogs;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -189,7 +197,7 @@ Route::middleware('auth')->group(function () {
 
         Route::get('payroll/rate-definitions', function () {
             return redirect()->route('payroll.rate-definitions.tab', [
-                'tab' => \App\Support\RateDefinition::defaultTab(),
+                'tab' => RateDefinition::defaultTab(),
             ]);
         })->name('payroll.rate-definitions.index');
 
@@ -233,7 +241,7 @@ Route::middleware('auth')->group(function () {
 
         Route::get('payroll/maintenance-table', function () {
             return redirect()->route('payroll.maintenance-table.tab', [
-                'tab' => \App\Support\PayrollMaintenance::defaultTab(),
+                'tab' => PayrollMaintenance::defaultTab(),
             ]);
         })->name('payroll.maintenance-table.index');
 
@@ -255,11 +263,11 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('module:payroll.calendar.index')->group(function () {
-        $payTypes = 'daily|weekly|semi-monthly|monthly|13th-month';
+        $payTypes = 'daily|weekly|semi-monthly|monthly|13th-month|special';
 
         Route::get('payroll/calendar', function () {
             return redirect()->route('payroll.calendar.pay-type', [
-                'payType' => \App\Support\PayrollCalendarModule::defaultPayTypeSlug(),
+                'payType' => PayrollCalendarModule::defaultPayTypeSlug(),
             ]);
         })->name('payroll.calendar.index');
 
@@ -310,7 +318,7 @@ Route::middleware('auth')->group(function () {
 
         Route::get('payroll/transaction', function () {
             return redirect()->route('payroll.transaction.tab', [
-                'tab' => \App\Support\PayrollTransactionModule::DEFAULT_TAB,
+                'tab' => PayrollTransactionModule::DEFAULT_TAB,
             ]);
         })->name('payroll.transaction.index');
 
@@ -516,7 +524,7 @@ Route::middleware('auth')->group(function () {
 
         Route::get('payroll/government-tables', function () {
             return redirect()->route('payroll.government-tables.tab', [
-                'tab' => \App\Support\GovernmentTables::defaultTab(),
+                'tab' => GovernmentTables::defaultTab(),
             ]);
         })->name('payroll.government-tables.index');
 
@@ -535,13 +543,13 @@ Route::middleware('auth')->group(function () {
             ->where('tab', $tabs)
             ->name('payroll.government-tables.tab');
         Route::post('payroll/government-tables/{tab}', [GovernmentTablesController::class, 'store'])
-            ->where('tab', implode('|', \App\Support\GovernmentTables::storeTabs()))
+            ->where('tab', implode('|', GovernmentTables::storeTabs()))
             ->name('payroll.government-tables.store');
         Route::put('payroll/government-tables/{tab}/{record}', [GovernmentTablesController::class, 'update'])
-            ->where('tab', implode('|', \App\Support\GovernmentTables::crudTabs()))
+            ->where('tab', implode('|', GovernmentTables::crudTabs()))
             ->name('payroll.government-tables.update');
         Route::delete('payroll/government-tables/{tab}/{record}', [GovernmentTablesController::class, 'destroy'])
-            ->where('tab', implode('|', \App\Support\GovernmentTables::destroyTabs()))
+            ->where('tab', implode('|', GovernmentTables::destroyTabs()))
             ->name('payroll.government-tables.destroy');
     });
 
@@ -555,15 +563,15 @@ Route::middleware('auth')->group(function () {
         });
 
         Route::get('timekeeping/policy/{tab}', [TimekeepingPolicyController::class, 'module'])
-            ->where('tab', implode('|', array_keys(\App\Support\TimekeepingPolicy::moduleTabs())))
+            ->where('tab', implode('|', array_keys(TimekeepingPolicy::moduleTabs())))
             ->name('timekeeping.policy.module');
 
         Route::get('timekeeping/policy/settings/{tab}', function (string $tab) {
-            if (! array_key_exists($tab, \App\Support\TimekeepingPolicy::settingsTabs())) {
+            if (! array_key_exists($tab, TimekeepingPolicy::settingsTabs())) {
                 abort(404);
             }
 
-            $policy = \App\Models\TimekeepingPolicy::query()
+            $policy = App\Models\TimekeepingPolicy::query()
                 ->where('is_active', true)
                 ->orderBy('policy_name')
                 ->first();
@@ -577,7 +585,7 @@ Route::middleware('auth')->group(function () {
                 'tab' => $tab,
             ]);
         })
-            ->where('tab', implode('|', array_keys(\App\Support\TimekeepingPolicy::settingsTabs())))
+            ->where('tab', implode('|', array_keys(TimekeepingPolicy::settingsTabs())))
             ->name('timekeeping.policy.legacy-tab');
 
         Route::post('timekeeping/shift-codes', [ShiftCodeController::class, 'store'])
@@ -658,33 +666,33 @@ Route::middleware('auth')->group(function () {
 
         Route::get('timekeeping/policy/{policy}/{tab}', [TimekeepingPolicyController::class, 'settings'])
             ->whereNumber('policy')
-            ->where('tab', implode('|', array_keys(\App\Support\TimekeepingPolicy::settingsTabs())))
+            ->where('tab', implode('|', array_keys(TimekeepingPolicy::settingsTabs())))
             ->name('timekeeping.policy.tab');
 
         Route::put('timekeeping/policy/{policy}/{tab}', [TimekeepingPolicyController::class, 'updateSettings'])
             ->whereNumber('policy')
-            ->where('tab', implode('|', array_keys(\App\Support\TimekeepingPolicy::settingsTabs())))
+            ->where('tab', implode('|', array_keys(TimekeepingPolicy::settingsTabs())))
             ->name('timekeeping.policy.update');
 
         Route::post('timekeeping/policy/{policy}/equivalents/{type}', [TimekeepingPolicyController::class, 'storeEquivalent'])
             ->whereNumber('policy')
-            ->where('type', implode('|', \App\Support\TimekeepingPolicy::equivalentKeys()))
+            ->where('type', implode('|', TimekeepingPolicy::equivalentKeys()))
             ->name('timekeeping.policy.equivalents.store');
 
         Route::put('timekeeping/policy/{policy}/equivalents/{type}/{record}', [TimekeepingPolicyController::class, 'updateEquivalent'])
             ->whereNumber('policy')
-            ->where('type', implode('|', \App\Support\TimekeepingPolicy::equivalentKeys()))
+            ->where('type', implode('|', TimekeepingPolicy::equivalentKeys()))
             ->name('timekeeping.policy.equivalents.update');
 
         Route::delete('timekeeping/policy/{policy}/equivalents/{type}/{record}', [TimekeepingPolicyController::class, 'destroyEquivalent'])
             ->whereNumber('policy')
-            ->where('type', implode('|', \App\Support\TimekeepingPolicy::equivalentKeys()))
+            ->where('type', implode('|', TimekeepingPolicy::equivalentKeys()))
             ->name('timekeeping.policy.equivalents.destroy');
     });
 
     Route::middleware('module:timekeeping.time-logs.index')->group(function () {
         Route::get('timekeeping/time-logs', function () {
-            return redirect()->route('timekeeping.time-logs.tab', ['tab' => \App\Support\TimeLogs::defaultTab()]);
+            return redirect()->route('timekeeping.time-logs.tab', ['tab' => TimeLogs::defaultTab()]);
         })->name('timekeeping.time-logs.index');
 
         Route::get('timekeeping/time-logs/formats/{timeCaptureFormat}/template', [TimeLogsController::class, 'downloadTemplate'])
@@ -699,10 +707,10 @@ Route::middleware('auth')->group(function () {
         Route::post('timekeeping/time-logs/upload/discard', [TimeLogsController::class, 'discardStaging'])
             ->name('timekeeping.time-logs.discard');
 
-        Route::get('timekeeping/time-logs/s3-pull', function (\Illuminate\Http\Request $request) {
-            $tab = \App\Support\TimeLogs::resolveTab($request->query('tab', 'time-in-out'));
+        Route::get('timekeeping/time-logs/s3-pull', function (Request $request) {
+            $tab = TimeLogs::resolveTab($request->query('tab', 'time-in-out'));
 
-            if (\App\Support\TimeLogs::isSkolarisPullTab($tab)) {
+            if (TimeLogs::isSkolarisPullTab($tab)) {
                 $tab = 'time-in-out';
             }
 
@@ -722,13 +730,12 @@ Route::middleware('auth')->group(function () {
             ->name('timekeeping.time-logs.s3-auto-pull');
 
         Route::delete('timekeeping/time-logs/{tab}/purge', [TimeLogsController::class, 'destroy'])
-            ->where('tab', implode('|', array_keys(\App\Support\TimeLogs::tabs())))
+            ->where('tab', implode('|', array_keys(TimeLogs::tabs())))
             ->name('timekeeping.time-logs.destroy');
 
         Route::get('timekeeping/time-logs/{tab}/{transaction}', [TimeLogsController::class, 'show'])
-            ->where('tab', implode('|', array_keys(\App\Support\TimeLogs::tabs())))
+            ->where('tab', implode('|', array_keys(TimeLogs::tabs())))
             ->name('timekeeping.time-logs.show');
-
 
         Route::post('timekeeping/time-logs/teaching-loads/pull/start', [TimeLogsController::class, 'startTeachingLoadPull'])
             ->name('timekeeping.time-logs.pull.start');
@@ -749,7 +756,7 @@ Route::middleware('auth')->group(function () {
             ->name('timekeeping.time-logs.uploads.preview');
 
         Route::get('timekeeping/time-logs/{tab}', [TimeLogsController::class, 'index'])
-            ->where('tab', implode('|', array_keys(\App\Support\TimeLogs::tabs())))
+            ->where('tab', implode('|', array_keys(TimeLogs::tabs())))
             ->name('timekeeping.time-logs.tab');
     });
 

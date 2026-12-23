@@ -54,15 +54,18 @@ class EmployeeSkolarisSyncController extends Controller
         } catch (Throwable $exception) {
             report($exception);
 
+            $message = trim($exception->getMessage());
+            if ($message === '' || strcasecmp($message, 'Server Error') === 0) {
+                $message = 'Approve failed. Try Approve selected in smaller batches, or refresh the list and try again.';
+            }
+
             return response()->json([
                 'ok' => false,
                 'applied' => 0,
                 'created' => 0,
                 'updated' => 0,
                 'failed' => [],
-                'message' => $exception->getMessage() !== ''
-                    ? $exception->getMessage()
-                    : 'Approve failed.',
+                'message' => $message,
             ], 500);
         }
 

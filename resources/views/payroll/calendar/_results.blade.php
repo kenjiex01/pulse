@@ -2,6 +2,7 @@
     use App\Support\PayrollCalendarModule;
 
     $openViewId = (string) request('view', old('view_period_id', $openViewId ?? ''));
+    $isSpecial = (int) $payTypeId === \App\Models\PayType::SPECIAL;
 @endphp
 
 <div data-live-table-total-update data-total="{{ $periods->total() }}" hidden></div>
@@ -40,6 +41,9 @@
                     <th>Month</th>
                     <th>Regular</th>
                     <th>Allowance</th>
+                    @if ($isSpecial)
+                        <th>Leave Days</th>
+                    @endif
                     <th class="text-right">Actions</th>
                 </tr>
             </thead>
@@ -64,6 +68,8 @@
                         <td class="text-gray-600">{{ PayrollCalendarModule::shortMonthLabel((int) $period->calendar_month) }}</td>
                         <td class="text-gray-600">{{ $period->is_regular_period ? 'Yes' : '—' }}</td>
                         <td class="text-gray-600">{{ $period->computesAllowance() ? 'Yes' : '—' }}</td>
+                        @if ($isSpecial)
+                            <td class="text-gray-600">{{ $period->leave_days !== null ? rtrim(rtrim((string) $period->leave_days, '0'), '.') : '—' }}</td>                        @endif
                         <td>
                             <div class="flex items-center justify-end gap-1.5">
                                 <button
@@ -93,7 +99,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ auth()->user()->can('payroll-calendar.delete') ? 8 : 7 }}" class="py-16 text-center text-sm text-gray-500">
+                        <td colspan="{{ (auth()->user()->can('payroll-calendar.delete') ? 8 : 7) + ($isSpecial ? 1 : 0) }}" class="py-16 text-center text-sm text-gray-500">
                             No pay periods found for {{ $year }}.
                         </td>
                     </tr>

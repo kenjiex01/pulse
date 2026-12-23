@@ -36,7 +36,13 @@
             >
             <span>
                 Include all eligible employees
-                <span class="block text-xs text-gray-500">Adds all active employees in this pay period's category and pay type who are not yet in another batch for this pay period.</span>
+                <span class="block text-xs text-gray-500">
+                    @if ((int) ($batch->payrollCalendar?->pay_type_id) === \App\Models\PayType::SPECIAL)
+                        Adds all active employees in this pay period's category with at least 1 year of service who are not yet in another batch for this pay period.
+                    @else
+                        Adds all active employees in this pay period's category and pay type who are not yet in another batch for this pay period.
+                    @endif
+                </span>
             </span>
         </label>
     </div>

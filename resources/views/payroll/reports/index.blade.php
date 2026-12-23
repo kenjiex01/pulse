@@ -87,6 +87,7 @@
                         'detailColumns' => $detailColumns,
                         'sortColumns' => $sortColumns,
                         'groupColumns' => $groupColumns,
+                        'employeeCategories' => $employeeCategories ?? collect(),
                     ])
                 @elseif ($selectedReport)
                     <p class="text-sm text-gray-500">Loading report options…</p>

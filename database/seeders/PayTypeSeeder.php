@@ -15,6 +15,7 @@ class PayTypeSeeder extends Seeder
             PayType::SEMI_MONTHLY => 'Semi-Monthly',
             PayType::MONTHLY => 'Monthly',
             PayType::THIRTEENTH_MONTH => '13th Month',
+            PayType::SPECIAL => 'Special',
         ] as $id => $payType) {
             PayType::query()->updateOrCreate(
                 ['pay_type_id' => $id],

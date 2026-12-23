@@ -31,6 +31,11 @@
             size: A4 portrait;
             margin: 6mm 5mm;
         }
+        @elseif (($layout ?? null) === 'perfect_attendance')
+        @page {
+            size: A4 portrait;
+            margin: 16mm 14mm;
+        }
         @else
         @page {
             margin: 16mm 12mm;

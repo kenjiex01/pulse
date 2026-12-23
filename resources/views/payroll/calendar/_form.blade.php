@@ -89,6 +89,13 @@
         @error('calendar_month')<p class="form-error">{{ $message }}</p>@enderror
     </div>
 
+    @if ((int) ($payTypeId ?? 0) === \App\Models\PayType::SPECIAL)
+        @include('payroll.calendar._special-leave-fields', [
+            'fieldIdPrefix' => $fieldIdPrefix ?? ($isEdit ? 'edit-'.$period->payroll_calendar_id.'-' : 'create-'),
+            'period' => $period,
+        ])
+    @endif
+
     <div class="flex flex-wrap items-center gap-6">
         <label class="flex items-center gap-2 text-sm text-gray-700">
             <input

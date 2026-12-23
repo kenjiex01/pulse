@@ -2,19 +2,19 @@
 
 namespace App\Services;
 
-use App\Models\EmployeeEmploymentInformation;
 use App\Models\DeductionType;
 use App\Models\Employee;
 use App\Models\EmployeeCategory;
+use App\Models\EmployeeEmploymentInformation;
 use App\Models\EmployeeLoan;
 use App\Models\EmployeeSalary;
+use App\Models\IncomeType;
 use App\Models\PayrollBatch;
 use App\Models\PayrollBatchDetail;
 use App\Models\PayrollBatchStatus;
 use App\Models\PayrollCalendar;
 use App\Models\PayrollDeduction;
 use App\Models\PayrollIncome;
-use App\Models\IncomeType;
 use App\Models\PayrollLeave;
 use App\Models\PayrollLoanPayment;
 use App\Models\PayrollSettingOther;
@@ -23,11 +23,15 @@ use App\Models\RawPayrollDeduction;
 use App\Models\RawPayrollIncome;
 use App\Models\RawPayrollLeave;
 use App\Models\RawPayrollTransaction;
+use App\Models\ShiftCode;
+use App\Models\TimekeepingPolicy;
 use App\Models\User;
 use App\Models\WithholdingTaxComputation;
 use App\Support\EmployeePayrollPeriod;
+use App\Support\PayrollCalendarWorkingDays;
 use App\Support\PayrollPeriodComputation;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +59,7 @@ class PayrollBatchService
         private readonly FacultyConsultationAllowancePayrollService $facultyConsultationAllowance,
         private readonly StaffAllowancePayrollService $staffAllowancePayroll,
     ) {}
+
     /**
      * @return array{
      *     payTypes: \Illuminate\Database\Eloquent\Collection<int, PayType>,
@@ -68,7 +73,7 @@ class PayrollBatchService
     public function formData(bool $forUpload = false): array
     {
         $payTypes = PayType::query()
-            ->when($forUpload, fn (Builder $query) => $query->where('pay_type_id', '!=', PayType::THIRTEENTH_MONTH))
+            ->when($forUpload, fn (Builder $query) => $query->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES))
             ->orderBy('pay_type_id')
             ->get();
         $taxComputations = WithholdingTaxComputation::query()
@@ -150,7 +155,7 @@ class PayrollBatchService
     {
         return PayrollBatch::query()
             ->where('payroll_batch_status_id', PayrollBatchStatus::POSTED)
-            ->whereHas('payrollCalendar', fn (Builder $query) => $query->where('pay_type_id', '!=', PayType::THIRTEENTH_MONTH))
+            ->whereHas('payrollCalendar', fn (Builder $query) => $query->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES))
             ->with(['payrollCalendar.payType'])
             ->orderByDesc('batch_no')
             ->get()
@@ -163,7 +168,8 @@ class PayrollBatchService
     }
 
     /**
-     * Gross earned on the selected posted batches, divided by 12.
+     * Pay earned on the selected posted batches, excluding holiday pay, divided by 12.
+     * Hours worked on a holiday are stored as Holiday Pay and are left out.
      *
      * @param  list<int>  $sourceBatchIds
      */
@@ -175,14 +181,44 @@ class PayrollBatchService
             return 0.0;
         }
 
-        $gross = (float) PayrollIncome::query()
+        $query = PayrollIncome::query()
             ->whereHas('payrollBatchDetail', function (Builder $query) use ($employeeId, $sourceBatchIds) {
                 $query->where('employee_id', $employeeId)
                     ->whereIn('payroll_batch_id', $sourceBatchIds);
-            })
-            ->sum(DB::raw('COALESCE(taxable, 0) + COALESCE(non_taxable, 0)'));
+            });
+
+        $holidayIncomeTypeIds = $this->holidayPayIncomeTypeIds();
+
+        if ($holidayIncomeTypeIds !== []) {
+            $query->where(function (Builder $query) use ($holidayIncomeTypeIds) {
+                $query->whereNull('income_type_id')
+                    ->orWhereNotIn('income_type_id', $holidayIncomeTypeIds);
+            });
+        }
+
+        $gross = (float) $query->sum(DB::raw('COALESCE(taxable, 0) + COALESCE(non_taxable, 0)'));
 
         return round($gross / 12, 2);
+    }
+
+    /**
+     * Holiday Pay income types. Worked and unworked holiday amounts are posted on these lines.
+     *
+     * @return list<int>
+     */
+    private function holidayPayIncomeTypeIds(): array
+    {
+        return IncomeType::query()
+            ->where(function (Builder $query) {
+                $query->where('income_type_code', 'like', '%HOL%')
+                    ->orWhere('income_type_code', 'like', 'HPAY');
+            })
+            ->pluck('income_type_id')
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function prepareThirteenthMonthDetail(PayrollBatchDetail $detail): void
@@ -225,6 +261,116 @@ class PayrollBatchService
             'is_editable' => true,
             'is_deletable' => true,
         ]);
+    }
+
+    /**
+     * Leave Days on the Special pay period × the employee's daily rate, posted as Basic Income.
+     */
+    public function specialLeavePay(int $employeeId, PayrollCalendar $calendar): array
+    {
+        $leaveDays = (float) ($calendar->leave_days ?? 0);
+        $salary = $this->specialLeaveSalary($employeeId, $calendar);
+        $dailyRate = $salary !== null ? $this->specialLeaveDailyRate($salary) : null;
+
+        if ($leaveDays <= 0 || $dailyRate === null || $dailyRate <= 0) {
+            return ['days' => $leaveDays, 'hours' => 0.0, 'daily_rate' => (float) ($dailyRate ?? 0), 'amount' => 0.0];
+        }
+
+        $hoursPerDay = (float) ($salary->hours_per_day ?? 0);
+
+        return [
+            'days' => $leaveDays,
+            'hours' => $hoursPerDay > 0 ? round($leaveDays * $hoursPerDay, 4) : 0.0,
+            'daily_rate' => round($dailyRate, 4),
+            'amount' => round($dailyRate * $leaveDays, 2),
+        ];
+    }
+
+    private function prepareSpecialLeaveDetail(PayrollBatchDetail $detail): void
+    {
+        $calendar = $detail->payrollBatch?->payrollCalendar;
+
+        if ($calendar === null) {
+            return;
+        }
+
+        $incomeType = IncomeType::query()->where('is_default_basic', true)->orderBy('income_type_id')->first()
+            ?? IncomeType::query()->where('income_type_code', 'BASC')->first();
+
+        if ($incomeType === null) {
+            throw ValidationException::withMessages([
+                'batch' => 'Basic Income type is not set up.',
+            ]);
+        }
+
+        $pay = $this->specialLeavePay((int) $detail->employee_id, $calendar);
+
+        if ($pay['amount'] <= 0) {
+            return;
+        }
+
+        $nonTaxable = $incomeType->is_non_taxable ? $pay['amount'] : 0.0;
+        $taxable = $incomeType->is_non_taxable ? 0.0 : $pay['amount'];
+
+        PayrollIncome::query()->create([
+            'payroll_batch_detail_id' => $detail->payroll_batch_detail_id,
+            'income_type_id' => $incomeType->income_type_id,
+            'days' => $pay['days'],
+            'hours' => $pay['hours'],
+            'taxable' => $taxable,
+            'non_taxable' => $nonTaxable,
+            'orig_taxable' => $taxable,
+            'orig_non_taxable' => $nonTaxable,
+            'remarks' => rtrim(rtrim(number_format($pay['days'], 2, '.', ''), '0'), '.').' leave day(s) × '.number_format($pay['daily_rate'], 2),
+            'is_manual' => false,
+            'is_editable' => true,
+            'is_deletable' => true,
+        ]);
+    }
+
+    /**
+     * Salary in effect on the pay period's Date To, from an employment in the pay period's categories.
+     */
+    private function specialLeaveSalary(int $employeeId, PayrollCalendar $calendar): ?EmployeeSalary
+    {
+        $userTypes = $this->calendarUserTypes($calendar);
+
+        return EmployeeSalary::query()
+            ->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES)
+            ->where('date_effective_from', '<=', $calendar->dt_to)
+            ->where(function (Builder $query) use ($calendar) {
+                $query->whereNull('date_effective_to')
+                    ->orWhere('date_effective_to', '>=', $calendar->dt_to);
+            })
+            ->whereHas('employmentInformation', function (Builder $employment) use ($employeeId, $userTypes) {
+                $employment->where('employee_id', $employeeId)
+                    ->whereNull('lineage_employment_info_id');
+
+                if ($userTypes !== []) {
+                    $employment->whereIn('user_type', $userTypes);
+                }
+            })
+            ->with('incomes.incomeType')
+            ->orderByDesc('date_effective_from')
+            ->orderByDesc('employee_salary_id')
+            ->first();
+    }
+
+    private function specialLeaveDailyRate(EmployeeSalary $salary): ?float
+    {
+        $hoursPerDay = (float) ($salary->hours_per_day ?? 0);
+
+        if ($salary->use_basic_income_as_hourly_rate && $hoursPerDay <= 0) {
+            $hoursPerDay = 8.0;
+        }
+
+        $hourly = $salary->preciseHourlyRate();
+
+        if ($hourly !== null && $hourly > 0 && $hoursPerDay > 0) {
+            return $hourly * $hoursPerDay;
+        }
+
+        return $this->employeeLoadPayroll->dailyRate($salary);
     }
 
     public function suggestedBatchNo(): int
@@ -283,7 +429,7 @@ class PayrollBatchService
                         ->whereIn('payroll_calendar_id', function ($calendar) {
                             $calendar->select('payroll_calendar_id')
                                 ->from('tbl_payroll_calendar')
-                                ->where('pay_type_id', '!=', PayType::THIRTEENTH_MONTH);
+                                ->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES);
                         });
                 }),
             ],
@@ -996,6 +1142,12 @@ class PayrollBatchService
             return;
         }
 
+        if ((int) $payTypeId === PayType::SPECIAL) {
+            $this->prepareSpecialLeaveDetail($detail);
+
+            return;
+        }
+
         $employee = $detail->employee?->loadMissing(['timekeepingSetup.policy', 'timekeepingSetup.shiftCode.breaks']);
 
         if ($employee === null) {
@@ -1245,19 +1397,19 @@ class PayrollBatchService
 
                 if ($computesBasic && $usesCalendarDays && ! $useFacultyPath) {
                     $employeeId = (int) $detail->employee_id;
-                    $rateDays = \App\Support\PayrollCalendarWorkingDays::forEmployeeSalary(
+                    $rateDays = PayrollCalendarWorkingDays::forEmployeeSalary(
                         $salary,
                         $employeeId,
                         $calendar->dt_from,
                         $calendar->dt_to,
                     );
-                    $unworked = \App\Support\PayrollCalendarWorkingDays::unworkedAbsence(
+                    $unworked = PayrollCalendarWorkingDays::unworkedAbsence(
                         $salary,
                         $rateDays,
                         (float) ($attendance['worked_days'] ?? 0),
                         $calendar->dt_from,
                         $calendar->dt_to,
-                        \App\Support\PayrollCalendarWorkingDays::restDayIdsForEmployee($employeeId),
+                        PayrollCalendarWorkingDays::restDayIdsForEmployee($employeeId),
                         array_values(array_filter(
                             (array) ($attendance['worked_dates'] ?? []),
                             fn ($date) => is_string($date) && $date !== '',
@@ -1789,12 +1941,12 @@ class PayrollBatchService
         ?Employee $employee,
         int $employeeId,
         ?string $employeeNumber,
-        \Carbon\CarbonInterface $from,
-        \Carbon\CarbonInterface $to,
-        ?\App\Models\TimekeepingPolicy $policy,
+        CarbonInterface $from,
+        CarbonInterface $to,
+        ?TimekeepingPolicy $policy,
         ?string $scheduleStart,
         ?string $scheduleEnd,
-        ?\App\Models\ShiftCode $shiftCode = null,
+        ?ShiftCode $shiftCode = null,
         bool $useFacultyPath = true,
         bool $autoComputeExcessAsOt = false,
     ): ?array {
@@ -1911,7 +2063,7 @@ class PayrollBatchService
         }
 
         $result['overtime_minutes'] = $overtimeMinutes;
-        $rateDays = \App\Support\PayrollCalendarWorkingDays::forEmployeeSalary($salary, $employeeId, $from, $to);
+        $rateDays = PayrollCalendarWorkingDays::forEmployeeSalary($salary, $employeeId, $from, $to);
         $result['overtime_pay'] = $this->overtimePayroll->overtimePay($salary, $overtimeMinutes, $rateDays);
         $result['break_late_minutes'] = $breakLateMinutes;
         $hourlyRate = $salary->hourlyRate($rateDays);
@@ -1989,8 +2141,8 @@ class PayrollBatchService
     /**
      * @return list<array{
      *     leave_type_id: int,
-     *     dt_from: \Carbon\CarbonInterface,
-     *     dt_to: \Carbon\CarbonInterface,
+     *     dt_from: CarbonInterface,
+     *     dt_to: CarbonInterface,
      *     leave_hours: float,
      *     reason: string|null
      * }>
@@ -1999,12 +2151,12 @@ class PayrollBatchService
         EmployeeSalary $salary,
         int $employeeId,
         ?string $employeeNumber,
-        \Carbon\CarbonInterface $from,
-        \Carbon\CarbonInterface $to,
-        ?\App\Models\TimekeepingPolicy $policy,
+        CarbonInterface $from,
+        CarbonInterface $to,
+        ?TimekeepingPolicy $policy,
         ?string $scheduleStart,
         ?string $scheduleEnd,
-        ?\App\Models\ShiftCode $shiftCode = null,
+        ?ShiftCode $shiftCode = null,
     ): array {
         if ($policy === null) {
             return [];
@@ -2043,8 +2195,8 @@ class PayrollBatchService
     /**
      * @param  list<array{
      *     leave_type_id: int,
-     *     dt_from: \Carbon\CarbonInterface,
-     *     dt_to: \Carbon\CarbonInterface,
+     *     dt_from: CarbonInterface,
+     *     dt_to: CarbonInterface,
      *     leave_hours: float,
      *     reason: string|null
      * }>  $leaveRecords
@@ -2199,6 +2351,10 @@ class PayrollBatchService
             return $this->thirteenthMonthEmployeesQuery($batch);
         }
 
+        if ((int) $calendar->pay_type_id === PayType::SPECIAL) {
+            return $this->specialLeaveEmployeesQuery($calendar);
+        }
+
         return $this->constrainToCalendarEligibility(
             Employee::query()
                 ->where('is_active', true)
@@ -2230,6 +2386,16 @@ class PayrollBatchService
             return 'All employees from the selected posted batches are already assigned to a batch for this pay period.';
         }
 
+        if ((int) $calendar->pay_type_id === PayType::SPECIAL) {
+            if ($this->specialLeaveEmployeesQuery($calendar)->count() === 0) {
+                return 'No active employees'.$categoryPhrase
+                    .' have at least 1 year of service as of '.$calendar->dt_to->format('M j, Y')
+                    .' and a current Employee Salary.';
+            }
+
+            return 'All eligible employees are already assigned to a batch for this pay period.';
+        }
+
         if ($this->employeesWithPayTypeQuery($batch)->count() === 0) {
             return 'No active employees have an employee salary with pay type '.$payTypeLabel
                 .$categoryPhrase
@@ -2258,6 +2424,14 @@ class PayrollBatchService
 
         if ((int) $calendar->pay_type_id === PayType::THIRTEENTH_MONTH) {
             return $this->thirteenthMonthEmployeesQuery($batch)
+                ->when($alreadyAssigned->isNotEmpty(), fn ($query) => $query->whereNotIn('employee_id', $alreadyAssigned))
+                ->when($search !== null && $search !== '', fn ($query) => $query->search($search))
+                ->orderBy('last_name')
+                ->orderBy('first_name');
+        }
+
+        if ((int) $calendar->pay_type_id === PayType::SPECIAL) {
+            return $this->specialLeaveEmployeesQuery($calendar)
                 ->when($alreadyAssigned->isNotEmpty(), fn ($query) => $query->whereNotIn('employee_id', $alreadyAssigned))
                 ->when($search !== null && $search !== '', fn ($query) => $query->search($search))
                 ->orderBy('last_name')
@@ -2426,6 +2600,42 @@ class PayrollBatchService
     }
 
     /**
+     * Active employees in the pay period's categories, hired at least 1 year before Date To,
+     * with an Employee Salary in effect on Date To.
+     *
+     * @return Builder<Employee>
+     */
+    private function specialLeaveEmployeesQuery(PayrollCalendar $calendar): Builder
+    {
+        $userTypes = $this->calendarUserTypes($calendar);
+        $hiredOnOrBefore = $calendar->dt_to->copy()->startOfDay()->subYear()->toDateString();
+
+        return Employee::query()
+            ->where('is_active', true)
+            ->where('employment_status', Employee::STATUS_ACTIVE)
+            ->whereHas('employmentInformations', function (Builder $employment) use ($calendar, $userTypes, $hiredOnOrBefore) {
+                if ($userTypes !== []) {
+                    $employment->whereIn('user_type', $userTypes);
+                }
+
+                $employment->whereNotNull('hire_date')
+                    ->whereDate('hire_date', '<=', $hiredOnOrBefore)
+                    ->where(function (Builder $active) use ($calendar) {
+                        $active->whereNull('separation_date')
+                            ->orWhereDate('separation_date', '>=', $calendar->dt_to->toDateString());
+                    })
+                    ->whereHas('salaries', function (Builder $salary) use ($calendar) {
+                        $salary->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES)
+                            ->where('date_effective_from', '<=', $calendar->dt_to)
+                            ->where(function (Builder $overlap) use ($calendar) {
+                                $overlap->whereNull('date_effective_to')
+                                    ->orWhere('date_effective_to', '>=', $calendar->dt_to);
+                            });
+                    });
+            });
+    }
+
+    /**
      * Active employees whose employment category matches the pay period, with a salary of the same pay type.
      *
      * @param  Builder<Employee>  $query
@@ -2509,7 +2719,7 @@ class PayrollBatchService
      * @param  Collection<int, EmployeeSalary>  $salaries
      * @return list<array{income_type_id: int, taxable: float, non_taxable: float, incomeType: mixed}>
      */
-    private function proratedIncomeLines(Collection $salaries, \Carbon\CarbonInterface $from, \Carbon\CarbonInterface $to): array
+    private function proratedIncomeLines(Collection $salaries, CarbonInterface $from, CarbonInterface $to): array
     {
         $lines = [];
 
@@ -2584,7 +2794,7 @@ class PayrollBatchService
                 $slices[] = [
                     'user_type' => $userType,
                     'salaries' => $roleSalaries,
-                    'use_faculty_path' => \App\Models\EmployeeCategory::usesTeachingLoads($userType),
+                    'use_faculty_path' => EmployeeCategory::usesTeachingLoads($userType),
                 ];
             }
 
@@ -2617,7 +2827,7 @@ class PayrollBatchService
         }
 
         $userType = $salaries->first()?->employmentInformation?->user_type ?? $employee->user_type;
-        $useFacultyPath = \App\Models\EmployeeCategory::usesTeachingLoads($userType)
+        $useFacultyPath = EmployeeCategory::usesTeachingLoads($userType)
             && ($calendarUserTypes->isEmpty() || ($userType !== null && $calendarUserTypes->contains($userType)));
 
         return [[
@@ -2631,7 +2841,7 @@ class PayrollBatchService
      * @param  Collection<int, EmployeeSalary>  $salaries
      * @return list<array{deduction_type_id: int, employee_amount: float, employer_amount: float, deductionType: mixed}>
      */
-    private function proratedDeductionLines(Collection $salaries, \Carbon\CarbonInterface $from, \Carbon\CarbonInterface $to): array
+    private function proratedDeductionLines(Collection $salaries, CarbonInterface $from, CarbonInterface $to): array
     {
         $lines = [];
 

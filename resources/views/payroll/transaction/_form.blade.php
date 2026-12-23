@@ -133,7 +133,7 @@
 
 <div class="mt-4 {{ $isThirteenthMonth ? '' : 'hidden' }}" data-pb-thirteenth-sources data-pb-thirteenth-id="{{ PayType::THIRTEENTH_MONTH }}">
     <span class="form-label">Posted batches to include <span class="text-red-500">*</span></span>
-    <p class="mt-1 text-xs text-gray-500">Only posted batches are listed. 13th month pay is each employee's gross on the selected batches, divided by 12.</p>
+    <p class="mt-1 text-xs text-gray-500">Only posted batches are listed. 13th month pay is each employee's pay on the selected batches, excluding holiday pay, divided by 12.</p>
     <div class="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-3">
         @forelse ($postedSourceBatches as $sourceBatch)
             <label class="flex items-start gap-2 text-sm text-gray-700">
@@ -169,9 +169,11 @@
         >
         <span>
             Include all employees
-            <span class="block text-xs text-gray-500" data-pb-include-all-hint>
+            <span class="block text-xs text-gray-500" data-pb-include-all-hint data-pb-special-id="{{ PayType::SPECIAL }}">
                 @if ($isThirteenthMonth)
                     Adds employees who are on the selected posted batches and are not yet in another batch for this pay period.
+                @elseif ($payTypeId === PayType::SPECIAL)
+                    Adds active employees with at least 1 year of service who are not yet in another batch for this pay period. Each is paid the pay period's Leave Days at their daily rate.
                 @else
                     Adds active employees with the same pay type who are not yet in another batch for this pay period.
                 @endif

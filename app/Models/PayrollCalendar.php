@@ -22,11 +22,13 @@ class PayrollCalendar extends Model
         'calendar_month',
         'is_regular_period',
         'is_allowance_period',
+        'leave_days',
     ];
 
     protected function casts(): array
     {
         return [
+            'leave_days' => 'decimal:2',
             'pay_year' => 'integer',
             'pay_period' => 'integer',
             'calendar_month' => 'integer',

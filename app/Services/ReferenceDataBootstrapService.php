@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\BasicComputation;
 use App\Models\Campus;
 use App\Models\City;
-use App\Models\CompanyDocumentElement;
 use App\Models\CompanyDocumentForm;
 use App\Models\Country;
 use App\Models\LuIcctOffense;
@@ -17,8 +16,8 @@ use Database\Seeders\CitySeeder;
 use Database\Seeders\CompanyDocumentHrLetterTemplatesSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\IcctOffenseSeeder;
-use Database\Seeders\PayTypeSeeder;
 use Database\Seeders\PayrollMaintenanceSeeder;
+use Database\Seeders\PayTypeSeeder;
 use Database\Seeders\ProvinceSeeder;
 use Database\Seeders\RegionSeeder;
 use Illuminate\Support\Facades\Artisan;
@@ -119,6 +118,7 @@ class ReferenceDataBootstrapService
             PayType::SEMI_MONTHLY,
             PayType::MONTHLY,
             PayType::THIRTEENTH_MONTH,
+            PayType::SPECIAL,
         ];
 
         $existingIds = PayType::query()

@@ -1,5 +1,22 @@
 <?php
 
+use App\Services\Reports\AlphalistReportService;
+use App\Services\Reports\AttendanceReportService;
+use App\Services\Reports\AttendanceViewReportService;
+use App\Services\Reports\Bir1601cReportService;
+use App\Services\Reports\Bir2316ReportService;
+use App\Services\Reports\BirTaxWithheldReportService;
+use App\Services\Reports\EmployeeCredentialsReportService;
+use App\Services\Reports\HistoricalDataReportService;
+use App\Services\Reports\MemoReportService;
+use App\Services\Reports\PagibigContributionReportService;
+use App\Services\Reports\PayrollRegisterReportService;
+use App\Services\Reports\PayslipReportService;
+use App\Services\Reports\PerfectAttendanceReportService;
+use App\Services\Reports\PhilhealthContributionReportService;
+use App\Services\Reports\SssContributionReportService;
+use Illuminate\Validation\Rule;
+
 return [
     'detail_columns' => [
         'employee_number' => 'Employee No.',
@@ -168,6 +185,19 @@ return [
                 'output_format' => ['required', 'in:excel'],
             ],
         ],
+        'perfect-attendance' => [
+            'label' => 'Perfect Attendance',
+            'view' => 'payroll.reports.options.perfect-attendance',
+            'rules' => [
+                'month_from' => ['required', 'integer', 'min:1', 'max:12'],
+                'year_from' => ['required', 'integer', 'min:2000', 'max:2100'],
+                'month_to' => ['required', 'integer', 'min:1', 'max:12'],
+                'year_to' => ['required', 'integer', 'min:2000', 'max:2100'],
+                'employee_category_codes' => ['required', 'array', 'min:1'],
+                'employee_category_codes.*' => ['string', Rule::exists('tbl_employee_categories', 'code')->whereNull('deleted_at')],
+                'output_format' => ['required', 'in:html,excel,pdf'],
+            ],
+        ],
         'memo' => [
             'label' => 'Memo',
             'view' => 'payroll.reports.options.memo',
@@ -182,19 +212,20 @@ return [
     ],
 
     'generators' => [
-        'payreg' => App\Services\Reports\PayrollRegisterReportService::class,
-        'sss' => App\Services\Reports\SssContributionReportService::class,
-        'phil' => App\Services\Reports\PhilhealthContributionReportService::class,
-        'pagibig' => App\Services\Reports\PagibigContributionReportService::class,
-        'bir-tax' => App\Services\Reports\BirTaxWithheldReportService::class,
-        'payslip' => App\Services\Reports\PayslipReportService::class,
-        'bir-1601c' => App\Services\Reports\Bir1601cReportService::class,
-        'bir-2316' => App\Services\Reports\Bir2316ReportService::class,
-        'alphalist' => App\Services\Reports\AlphalistReportService::class,
-        'historical-data' => App\Services\Reports\HistoricalDataReportService::class,
-        'employee-credentials' => App\Services\Reports\EmployeeCredentialsReportService::class,
-        'attendance-view' => App\Services\Reports\AttendanceViewReportService::class,
-        'attendance-report' => App\Services\Reports\AttendanceReportService::class,
-        'memo' => App\Services\Reports\MemoReportService::class,
+        'payreg' => PayrollRegisterReportService::class,
+        'sss' => SssContributionReportService::class,
+        'phil' => PhilhealthContributionReportService::class,
+        'pagibig' => PagibigContributionReportService::class,
+        'bir-tax' => BirTaxWithheldReportService::class,
+        'payslip' => PayslipReportService::class,
+        'bir-1601c' => Bir1601cReportService::class,
+        'bir-2316' => Bir2316ReportService::class,
+        'alphalist' => AlphalistReportService::class,
+        'historical-data' => HistoricalDataReportService::class,
+        'employee-credentials' => EmployeeCredentialsReportService::class,
+        'attendance-view' => AttendanceViewReportService::class,
+        'attendance-report' => AttendanceReportService::class,
+        'perfect-attendance' => PerfectAttendanceReportService::class,
+        'memo' => MemoReportService::class,
     ],
 ];

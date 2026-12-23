@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\EmployeeCategory;
 use App\Models\EmployeeEmploymentInformation;
 use App\Models\PayrollCalendar;
 use App\Models\PayType;
@@ -20,6 +21,7 @@ class PayrollCalendarModule
         'semi-monthly' => PayType::SEMI_MONTHLY,
         'monthly' => PayType::MONTHLY,
         '13th-month' => PayType::THIRTEENTH_MONTH,
+        'special' => PayType::SPECIAL,
     ];
 
     /** @var array<int, string> */
@@ -29,6 +31,7 @@ class PayrollCalendarModule
         PayType::SEMI_MONTHLY => 'Semi-Monthly',
         PayType::MONTHLY => 'Monthly',
         PayType::THIRTEENTH_MONTH => '13th Month',
+        PayType::SPECIAL => 'Special',
     ];
 
     /** @var array<string, string> */
@@ -198,7 +201,7 @@ class PayrollCalendarModule
      */
     public static function userTypeOptions(): array
     {
-        return \App\Models\EmployeeCategory::optionsForSelect();
+        return EmployeeCategory::optionsForSelect();
     }
 
     /**

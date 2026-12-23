@@ -3380,9 +3380,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const hint = form.querySelector('[data-pb-include-all-hint]');
 
         if (hint) {
-            hint.textContent = active
-                ? 'Adds employees who are on the selected posted batches and are not yet in another batch for this pay period.'
-                : 'Adds active employees with the same pay type who are not yet in another batch for this pay period.';
+            const special = String(payTypeSelect.value) === String(hint.getAttribute('data-pb-special-id') || '');
+
+            if (active) {
+                hint.textContent = 'Adds employees who are on the selected posted batches and are not yet in another batch for this pay period.';
+            } else if (special) {
+                hint.textContent = "Adds active employees with at least 1 year of service who are not yet in another batch for this pay period. Each is paid the pay period's Leave Days at their daily rate.";
+            } else {
+                hint.textContent = 'Adds active employees with the same pay type who are not yet in another batch for this pay period.';
+            }
         }
     };
 
@@ -7120,11 +7126,13 @@ tr { page-break-inside: avoid; }
                     });
                     const payload = await response.json().catch(() => ({}));
 
-                    if (!response.ok) {
+                    if (!response.ok || payload.ok === false) {
                         const fallback = response.status === 500
                             ? 'Server error while approving profiles. Try Approve selected in smaller batches.'
                             : `Approve failed (HTTP ${response.status}).`;
-                        throw new Error(payload.message || fallback);
+                        const raw = payload.message || fallback;
+                        const message = raw === 'Server Error' ? fallback : raw;
+                        throw new Error(message);
                     }
 
                     created += Number(payload.created || 0);

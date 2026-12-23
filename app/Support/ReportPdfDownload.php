@@ -21,7 +21,7 @@ class ReportPdfDownload
 
         $html = view('payroll.reports.pdf-document', ['preview' => $preview])->render();
 
-        $options = new Options();
+        $options = new Options;
         $options->set('isRemoteEnabled', false);
         $options->set('isHtml5ParserEnabled', true);
         $options->set('defaultFont', 'DejaVu Sans');
@@ -70,7 +70,7 @@ class ReportPdfDownload
             return 'landscape';
         }
 
-        if (in_array($result->meta['layout'] ?? null, ['bir_1601c', 'bir_2316'], true)) {
+        if (in_array($result->meta['layout'] ?? null, ['bir_1601c', 'bir_2316', 'perfect_attendance'], true)) {
             return 'portrait';
         }
 

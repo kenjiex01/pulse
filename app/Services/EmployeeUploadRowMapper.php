@@ -7,6 +7,7 @@ use App\Models\Campus;
 use App\Models\DeductionType;
 use App\Models\Employee;
 use App\Models\EmployeeCampusAssignment;
+use App\Models\EmployeeCategory;
 use App\Models\EmployeeEmploymentInformation;
 use App\Models\IncomeType;
 use App\Models\NdRateGroup;
@@ -76,7 +77,7 @@ class EmployeeUploadRowMapper
             fn (Campus $campus) => strtolower(trim((string) $campus->campus_name))
         );
 
-        $payTypes = PayType::query()->where('pay_type_id', '!=', PayType::THIRTEENTH_MONTH)->get();
+        $payTypes = PayType::query()->whereNotIn('pay_type_id', PayType::NON_SALARY_PAY_TYPES)->get();
         $this->payTypesById = $payTypes->keyBy('pay_type_id');
         $this->payTypesByName = $payTypes->keyBy(fn ($row) => strtolower((string) $row->pay_type));
 
@@ -1307,7 +1308,7 @@ class EmployeeUploadRowMapper
 
     private function isValidUserType(string $value): bool
     {
-        return in_array(strtolower(trim($value)), \App\Models\EmployeeCategory::knownCodes(), true);
+        return in_array(strtolower(trim($value)), EmployeeCategory::knownCodes(), true);
     }
 
     private function isValidBankAccountType(string $value): bool
