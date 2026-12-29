@@ -124,6 +124,8 @@ class PayrollHoursWorkedPayrollService
             $totals['by_income_type'][$incomeTypeId]['hours'] = (float) ($totals['by_income_type'][$incomeTypeId]['hours'] ?? 0) + ($paidDays * $hoursPerDay);
         }
 
+        $totals = $this->holidayPay->stripHolidayPayIncomeFromTotals($salary, $totals);
+
         if ($totals['by_income_type'] === []) {
             return null;
         }

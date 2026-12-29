@@ -1622,6 +1622,10 @@ class PayrollBatchService
             }
         }
 
+        if ($hoursWorkedIncomes !== null) {
+            $hoursWorkedIncomes = app(HolidayPayService::class)->stripHolidayPayIncomeFromTotals($salary, $hoursWorkedIncomes);
+        }
+
         if ($hoursWorkedIncomes === null) {
             return 0;
         }

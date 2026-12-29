@@ -213,9 +213,53 @@ class HolidayPayService
         return false;
     }
 
+    public function salaryEarnsHolidayPay(EmployeeSalary $salary): bool
+    {
+        return ! (bool) $salary->is_fixed_rate
+            && ! (bool) $salary->use_payroll_calendar_days;
+    }
+
     private function holidayDayAlreadyInBasic(EmployeeSalary $salary): bool
     {
-        return (bool) $salary->is_fixed_rate || (bool) $salary->use_payroll_calendar_days;
+        return ! $this->salaryEarnsHolidayPay($salary);
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function holidayPayIncomeTypeIds(): array
+    {
+        return IncomeType::query()
+            ->where('income_type_code', 'HOLI')
+            ->pluck('income_type_id')
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array{
+     *     by_income_type: array<int, array{taxable: float, non_taxable: float, hours?: float, days?: float}>,
+     *     has_overtime: bool
+     * }  $totals
+     * @return array{
+     *     by_income_type: array<int, array{taxable: float, non_taxable: float, hours?: float, days?: float}>,
+     *     has_overtime: bool
+     * }
+     */
+    public function stripHolidayPayIncomeFromTotals(EmployeeSalary $salary, array $totals): array
+    {
+        if ($this->salaryEarnsHolidayPay($salary)) {
+            return $totals;
+        }
+
+        foreach ($this->holidayPayIncomeTypeIds() as $incomeTypeId) {
+            unset($totals['by_income_type'][$incomeTypeId]);
+        }
+
+        return $totals;
     }
 
     public function qualifiesForAbsentHolidayPay(
@@ -245,6 +289,10 @@ class HolidayPayService
      */
     public function absentHolidayIncomeForDetail(PayrollBatchDetail $detail, EmployeeSalary $salary): ?array
     {
+        if (! $this->salaryEarnsHolidayPay($salary)) {
+            return null;
+        }
+
         $detail->loadMissing([
             'employee.timekeepingSetup.policy',
             'employee.timekeepingSetup.shiftCode',

@@ -314,7 +314,61 @@ class HolidayPayServiceTest extends TestCase
     }
 
     #[Test]
-    public function test_calendar_day_salary_does_not_add_a_second_day_pay_when_the_legal_holiday_was_worked(): void
+    public function test_fixed_rate_gets_no_absent_legal_holiday_pay(): void
+    {
+        ['employee' => $employee, 'detail' => $detail, 'salary' => $salary] = $this->makeHolidayScenario(
+            holidayDate: '2026-08-25',
+            restDayId: null,
+        );
+
+        $salary->update(['is_fixed_rate' => true]);
+        $salary->refresh();
+
+        $user = User::query()->firstOrFail();
+        $logs = app(EmployeeAttendanceLogService::class);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-24 08:00:00'), true, $user->id);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-24 17:00:00'), false, $user->id);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-26 08:00:00'), true, $user->id);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-26 17:00:00'), false, $user->id);
+
+        $this->assertNull($this->holidayPay->absentHolidayIncomeForDetail($detail, $salary));
+
+        $totals = app(PayrollHoursWorkedPayrollService::class)->computeIncomeTotalsForDetail($detail, $salary);
+        $holiId = (int) IncomeType::query()->where('income_type_code', 'HOLI')->value('income_type_id');
+
+        if ($totals !== null) {
+            $this->assertArrayNotHasKey($holiId, $totals['by_income_type']);
+        }
+    }
+
+    #[Test]
+    public function test_fixed_rate_worked_legal_holiday_posts_no_holiday_pay(): void
+    {
+        ['employee' => $employee, 'detail' => $detail, 'salary' => $salary] = $this->makeHolidayScenario(
+            holidayDate: '2026-08-25',
+            restDayId: null,
+        );
+
+        $salary->update(['is_fixed_rate' => true]);
+        $salary->refresh();
+
+        $user = User::query()->firstOrFail();
+        $logs = app(EmployeeAttendanceLogService::class);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-25 08:00:00'), true, $user->id);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-25 17:00:00'), false, $user->id);
+
+        $totals = app(PayrollHoursWorkedPayrollService::class)->computeIncomeTotalsForDetail($detail, $salary);
+        $holiId = (int) IncomeType::query()->where('income_type_code', 'HOLI')->value('income_type_id');
+
+        if ($totals !== null) {
+            $this->assertArrayNotHasKey($holiId, $totals['by_income_type']);
+        } else {
+            $this->assertNull($totals);
+        }
+    }
+
+    #[Test]
+    public function test_calendar_day_salary_gets_no_holiday_pay_when_legal_holiday_was_worked(): void
     {
         ['employee' => $employee, 'detail' => $detail, 'salary' => $salary] = $this->makeHolidayScenario(
             holidayDate: '2026-08-25',
@@ -334,6 +388,41 @@ class HolidayPayServiceTest extends TestCase
         $logs->create($employee, CarbonImmutable::parse('2026-08-26 17:00:00'), false, $user->id);
 
         $this->assertNull($this->holidayPay->absentHolidayIncomeForDetail($detail, $salary));
+
+        $totals = app(PayrollHoursWorkedPayrollService::class)->computeIncomeTotalsForDetail($detail, $salary);
+        $holiId = (int) IncomeType::query()->where('income_type_code', 'HOLI')->value('income_type_id');
+
+        if ($totals !== null) {
+            $this->assertArrayNotHasKey($holiId, $totals['by_income_type']);
+        }
+    }
+
+    #[Test]
+    public function test_calendar_day_salary_gets_no_absent_legal_holiday_pay(): void
+    {
+        ['employee' => $employee, 'detail' => $detail, 'salary' => $salary] = $this->makeHolidayScenario(
+            holidayDate: '2026-08-25',
+            restDayId: null,
+        );
+
+        $salary->update(['use_payroll_calendar_days' => true]);
+        $salary->refresh();
+
+        $user = User::query()->firstOrFail();
+        $logs = app(EmployeeAttendanceLogService::class);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-24 08:00:00'), true, $user->id);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-24 17:00:00'), false, $user->id);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-26 08:00:00'), true, $user->id);
+        $logs->create($employee, CarbonImmutable::parse('2026-08-26 17:00:00'), false, $user->id);
+
+        $this->assertNull($this->holidayPay->absentHolidayIncomeForDetail($detail, $salary));
+
+        $totals = app(PayrollHoursWorkedPayrollService::class)->computeIncomeTotalsForDetail($detail, $salary);
+        $holiId = (int) IncomeType::query()->where('income_type_code', 'HOLI')->value('income_type_id');
+
+        if ($totals !== null) {
+            $this->assertArrayNotHasKey($holiId, $totals['by_income_type']);
+        }
     }
 
     /**
